@@ -56,9 +56,7 @@ function TextSettings({ settings, onChange }) {
         <input id="model-top-p" type="number" min={0} max={1} step="any" value={settings.topP}
           aria-describedby="model-top-p-hint" placeholder="模型默认值"
           onChange={(event) => onChange('topP', event.target.value)} />
-        <small id="model-top-p-hint" className="model-field-hint">
-          大于 0 且不超过 1，例如 0.9。值越高，采样的候选范围越广，输出通常更多样。值越低，采样越集中在模型认为最可能的词。
-        </small>
+        <small id="model-top-p-hint" className="model-field-hint">大于 0 且不超过 1，例如 0.9。值越高，输出通常更多样。</small>
       </div>
       <div className="model-advanced-field">
         <label htmlFor="model-thinking">思考模式</label>
