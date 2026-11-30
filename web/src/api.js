@@ -41,6 +41,8 @@ export const customerApi = {
   logout: (csrfToken) => request('/logout', { method: 'POST', csrfToken }),
   keys: (signal) => request('/keys', { signal }),
   createKey: (name, csrfToken, signal) => request('/keys', { method: 'POST', body: { name }, csrfToken, signal }),
+  createTemporaryKey: (name, expiresInSeconds, csrfToken, signal) =>
+    request('/keys/temporary', { method: 'POST', body: { name, expiresInSeconds }, csrfToken, signal }),
   revokeKey: (id, csrfToken) => request(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken }),
   verifyPlaygroundKey: (key, signal) => request('/playground/key', { bearerKey: key, signal }),
   tasks: ({ taskId, fromDate, toDate, status, page = 1, pageSize = 20 } = {}, signal) => {

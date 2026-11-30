@@ -3,7 +3,7 @@ import { customerApi, requestErrorMessage } from './api.js';
 import { KeyReveal } from './key-reveal.jsx';
 import { ModelPlayground } from './model-playground.jsx';
 import { SpendTrend } from './spend-trend.jsx';
-import { formatDate, formatNumber, Status } from './workbench-format.jsx';
+import { formatDate, formatNumber, Status, statusNames } from './workbench-format.jsx';
 import { Wordmark } from './wordmark.jsx';
 
 const Playground = lazy(() => import('./playground.jsx').then(({ Playground }) => ({ default: Playground })));
@@ -309,6 +309,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                     <th scope="col">前缀</th>
                     <th scope="col">状态</th>
                     <th scope="col">创建时间</th>
+                    <th scope="col">到期时间</th>
                     <th scope="col">操作</th>
                   </tr>
                 </thead>
@@ -323,6 +324,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                         <Status value={key.status} />
                       </td>
                       <td>{formatDate(key.createdAt)}</td>
+                      <td>{formatDate(key.expiresAt)}</td>
                       <td>
                         {key.status === 'active' && (
                           <button
@@ -576,7 +578,7 @@ function UsageReportResults({ data, onPage }) {
                   </th>
                   <td>
                     {item.keyName ?? '—'}
-                    <small><code>{item.keyPrefix}</code>{item.keyStatus === 'revoked' && ' · 已撤销'}</small>
+                    <small><code>{item.keyPrefix}</code>{['revoked', 'expired'].includes(item.keyStatus) && ' · ' + statusNames[item.keyStatus]}</small>
                   </td>
                   <td><Status value={item.status} /></td>
                   <td>{formatNumber(item.promptTokens)}</td>
@@ -671,7 +673,9 @@ function UsageReport({ day, active, onClearDay, onExpired }) {
           <select value={draft.keyId} disabled={!choices} onChange={(event) => change('keyId', event.target.value)}>
             <option value="">全部 Key</option>
             {choices?.keys.map((key) => (
-              <option key={key.id} value={key.id}>{key.name} · {key.prefix}{key.status === 'revoked' ? '（已撤销）' : ''}</option>
+              <option key={key.id} value={key.id}>
+                {key.name} · {key.prefix}{['revoked', 'expired'].includes(key.status) && '（' + statusNames[key.status] + '）'}
+              </option>
             ))}
           </select>
         </label>
@@ -777,9 +781,10 @@ export function Workspace({ session, onSessionEnded }) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState('');
   const maxMonth = currentMonth();
-  const keys = useRemote(customerApi.keys, onSessionEnded);
   const seedanceEnabled = session.capabilities?.seedance === true;
   const { section, day, showUsage } = route.section.seedanceOnly && !seedanceEnabled ? { section: sections[0], day: null } : route;
+  const loadKeys = useCallback((signal) => customerApi.keys(signal), [section.id]);
+  const keys = useRemote(loadKeys, onSessionEnded);
 
   useEffect(() => {
     const onHashChange = () => setRoute(readRoute());

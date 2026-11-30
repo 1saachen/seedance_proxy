@@ -487,7 +487,7 @@ else:
           <h2 id="tasks-title">查询与管理任务</h2>
           <h3 id="get-task">查询单个任务</h3>
           <p class="docs-route"><strong>GET</strong><code>/api/v3/contents/generations/tasks/{id}</code></p>
-          <p>使用创建时的业务 Key 和本站返回的 <code>vid_…</code>。排队或运行中的任务会查询最新状态。终态任务返回已记录的结果。</p>
+          <p>使用创建时的有效业务 Key 和本站返回的 <code>vid_…</code>。需要长期查询任务时，请使用长期业务 Key 创建任务。排队或运行中的任务会查询最新状态。终态任务返回已记录的结果。</p>
           <p>结果可包含实际的 <code>resolution</code>、<code>duration</code>、<code>ratio</code>、<code>output_format</code> 与 <code>framespersecond</code>，以方舟实际返回为准。<code>created_at</code> 和 <code>updated_at</code> 为 Unix 秒。<code>draft</code> 标识样片，<code>draft_task_id</code> 指向本站样片任务。若发送了 <code>safety_identifier</code>，结果中的值为项目范围内的匿名摘要。</p>
           <figure class="docs-example">
             <figcaption>任务成功响应示例 · JSON</figcaption>
@@ -633,7 +633,7 @@ else:
         <section id="callbacks" aria-labelledby="callbacks-title">
           <h2 id="callbacks-title">接收任务回调</h2>
           <p>在创建请求中填写可访问的公网 HTTPS 地址（端口 443，最多 2048 个字符），例如 <code>https://example.com/events/video</code>。Rich 中转 观察到任务状态变化后，向 <code>callback_url</code> 发送 HTTP <code>POST</code>。JSON 正文结构与<a href="#get-task">单任务查询</a>一致，使用本站任务 ID。回调目标须直接响应，不跟随重定向。</p>
-          <p>任务排队、运行、成功、失败、取消和超时均可触发通知，提交失败或状态未知时也会通知。事件在同一任务内按顺序投递。连接失败或未收到 2xx 时，最多重试五次。重试间隔为 5 秒、30 秒、2 分钟、10 分钟和 30 分钟，队列执行可能延后。撤销业务 Key 会停止排队中的投递。也可用轮询补查结果。</p>
+          <p>任务排队、运行、成功、失败、取消和超时均可触发通知，提交失败或状态未知时也会通知。事件在同一任务内按顺序投递。连接失败或未收到 2xx 时，最多重试五次。重试间隔为 5 秒、30 秒、2 分钟、10 分钟和 30 分钟，队列执行可能延后。业务 Key 过期或撤销后停止排队中的投递。也可在 Key 有效期内用轮询补查结果。</p>
           <div class="docs-table" tabindex="0" role="region" aria-label="回调请求头">
             <table>
               <thead><tr><th scope="col">请求头</th><th scope="col">用途</th></tr></thead>
@@ -673,7 +673,7 @@ def verify_callback(api_key, timestamp, event_id, signature, raw_body):
             <table>
               <thead><tr><th scope="col">HTTP 状态与错误码</th><th scope="col">处理方式</th></tr></thead>
               <tbody>
-                <tr><td><code>401 invalid_api_key</code></td><td>检查 <code>Authorization</code> 格式、Key 是否撤销或复制完整。</td></tr>
+                <tr><td><code>401 invalid_api_key</code></td><td>检查 <code>Authorization</code> 格式，确认 Key 完整且未过期或撤销。</td></tr>
                 <tr><td><code>404 video_task_not_found</code>、<code>asset_not_found</code>、<code>upload_not_found</code></td><td>检查资源 ID、入口和所属项目。视频任务与上传记录必须使用原业务 Key。</td></tr>
                 <tr><td><code>409 idempotency_conflict</code>、<code>idempotency_key_conflict</code></td><td>同一幂等键绑定了不同请求。原请求使用原内容，新任务或新文件使用新的幂等键。</td></tr>
                 <tr><td><code>409 video_submission_pending</code>、<code>502 video_submission_unknown</code></td><td>保存任务 ID。用原幂等键和原请求核对提交，避免用新键立即发起生成。</td></tr>

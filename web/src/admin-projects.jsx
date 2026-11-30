@@ -143,7 +143,7 @@ function ProjectKeys({ projectId, onExpired, csrfToken }) {
       <Message error={refresh.error} notice={notice} />
       <LoadState resource={resource}>{({ keys }) => (
         <DataTable label="项目业务 Key" tableClass="admin-key-table"
-          headings={['名称 / 前缀', '状态', '共享并发', '最近 60 秒请求', '创建时间', '操作']}
+          headings={['名称 / 前缀', '状态', '共享并发', '最近 60 秒请求', '创建时间', '到期时间', '操作']}
           empty="该项目还未创建业务 Key。">
           {(snapshot ?? keys).map((key) => (
             <tr key={key.id}>
@@ -152,6 +152,7 @@ function ProjectKeys({ projectId, onExpired, csrfToken }) {
               <KeyConcurrency apiKey={key} />
               <td className="admin-key-usage">{keyUsage(key.requestsLastMinute, key.rpmLimit)}</td>
               <td>{formatDate(key.createdAt)}</td>
+              <td>{formatDate(key.expiresAt)}</td>
               <td>{key.status === 'active' ? (
                 <button type="button" className="button secondary" disabled={refresh.busy}
                   onClick={() => setEditing(key)} aria-label={'调整限额：' + key.name}>调整限额</button>
@@ -205,7 +206,7 @@ function ProjectDetail({ project, onExpired, csrfToken, onModelAccessSaved }) {
         <dl className="admin-project-facts">
           <div><dt>项目 ID</dt><dd><code>{project.id}</code></dd></div>
           <div><dt>开通时间</dt><dd>{formatDate(project.createdAt)}</dd></div>
-          <div><dt>业务 Key</dt><dd>{project.activeKeys} 枚有效，{project.revokedKeys} 枚已撤销</dd></div>
+          <div><dt>业务 Key</dt><dd>{project.activeKeys} 枚有效，{project.revokedKeys} 枚已撤销，{project.expiredKeys ?? 0} 枚已过期</dd></div>
         </dl>
       </div>
       <div className="admin-project-tabs" aria-label="项目功能">

@@ -376,7 +376,8 @@ def test_repeated_migration_preserves_legacy_tasks_and_does_not_charge_existing_
                 UNIQUE(key_id, idempotency_key)
             );
             INSERT INTO projects VALUES ('old-project', '2025-01-01 00:00:00');
-            INSERT INTO business_keys VALUES ('old-key', 'old-project', 'Legacy', 'test', 'synthetic-key-hash', '2025-01-01 00:00:00', NULL);
+            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, revoked_at)
+            VALUES ('old-key', 'old-project', 'Legacy', 'test', 'synthetic-key-hash', '2025-01-01 00:00:00', NULL);
             INSERT INTO video_tasks (
                 id, project_id, key_id, request_hash, model, upstream_id, status, result_json, requested_resolution,
                 contains_video_input, output_tokens, created_at, settled_at
@@ -458,7 +459,7 @@ def pre_4k_billing_database(tmp_path: Path) -> tuple[Database, dict]:
         statements.initialize(connection)
         connection.executescript("""
             INSERT INTO projects VALUES ('legacy-project', '2025-01-01 00:00:00');
-            INSERT INTO business_keys VALUES (
+            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, revoked_at) VALUES (
                 'legacy-key', 'legacy-project', 'Legacy', 'test', 'legacy-hash', '2025-01-01 00:00:00', NULL
             );
             INSERT INTO video_tasks (

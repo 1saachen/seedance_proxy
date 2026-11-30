@@ -20,6 +20,9 @@ SESSION_COOKIE = "seedance_customer_session"
 SESSION_PATH = "/api/customer"
 SESSION_SECONDS = 12 * 60 * 60
 KEY_PREFIX = "vap_live_"
+MIN_KEY_TTL_SECONDS = 15 * 60
+MAX_KEY_TTL_SECONDS = 24 * 60 * 60
+BUSINESS_KEY_ACTIVE_SQL = "(revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?))"
 AUTH_WINDOW_SECONDS = 15 * 60
 EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+", re.ASCII)
 PASSWORD_SCHEME = "scrypt-v1"
@@ -51,6 +54,12 @@ class KeyCreate(BaseModel):
     name: str = Field(max_length=100)
 
 
+class TemporaryKeyCreate(KeyCreate):
+    expires_in_seconds: int = Field(
+        alias="expiresInSeconds", ge=MIN_KEY_TTL_SECONDS, le=MAX_KEY_TTL_SECONDS, strict=True,
+    )
+
+
 def initialize(connection: sqlite3.Connection) -> None:
     connection.executescript(
         """
@@ -79,7 +88,8 @@ def initialize(connection: sqlite3.Connection) -> None:
             prefix TEXT NOT NULL,
             secret_hash TEXT UNIQUE NOT NULL,
             created_at TEXT NOT NULL,
-            revoked_at TEXT
+            revoked_at TEXT,
+            expires_at INTEGER
         );
         CREATE INDEX IF NOT EXISTS business_keys_project
             ON business_keys(project_id, created_at);
@@ -94,6 +104,11 @@ def initialize(connection: sqlite3.Connection) -> None:
             ON auth_rate_windows(window_start);
         """
     )
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        columns = {column[1] for column in connection.execute("PRAGMA table_info(business_keys)")}
+        if "expires_at" not in columns:
+            connection.execute("ALTER TABLE business_keys ADD COLUMN expires_at INTEGER")
 
 
 def _error(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> HTTPException:
@@ -102,6 +117,10 @@ def _error(status: int, code: str, message: str, headers: dict[str, str] | None 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def business_key_now() -> int:
+    return int(time.time())
 
 
 def _digest(value: str) -> str:
@@ -235,8 +254,8 @@ def _find_business_key(request: Request, credentials: HTTPAuthorizationCredentia
         return None
     with request.app.state.db.connect() as connection:
         key = connection.execute(
-            "SELECT id, project_id FROM business_keys WHERE secret_hash = ? AND revoked_at IS NULL",
-            (_digest(secret),),
+            f"SELECT id, project_id FROM business_keys WHERE secret_hash = ? AND {BUSINESS_KEY_ACTIVE_SQL}",
+            (_digest(secret), business_key_now()),
         ).fetchone()
     return BusinessPrincipal(project_id=key["project_id"], key_id=key["id"]) if key is not None else None
 
@@ -258,7 +277,8 @@ def _admit_business_key(request: Request, principal: BusinessPrincipal, *, seeda
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         active = connection.execute(
-            "SELECT 1 FROM business_keys WHERE id = ? AND revoked_at IS NULL", (principal.key_id,),
+            f"SELECT 1 FROM business_keys WHERE id = ? AND project_id = ? AND {BUSINESS_KEY_ACTIVE_SQL}",
+            (principal.key_id, principal.project_id, business_key_now()),
         ).fetchone()
         if active is None:
             raise _invalid_business_key()
@@ -386,22 +406,33 @@ def logout(request: Request, _: CurrentCustomer) -> Response:
     return response
 
 
-def _public_key(row: sqlite3.Row | dict) -> dict:
+def business_key_status(row: sqlite3.Row | dict, *, now: int) -> str:
+    if row["revoked_at"] is not None:
+        return "revoked"
+    if row["expires_at"] is not None and row["expires_at"] <= now:
+        return "expired"
+    return "active"
+
+
+def _public_key(row: sqlite3.Row | dict, *, now: int | None = None) -> dict:
+    expiry = row["expires_at"]
     return {
         "id": row["id"], "name": row["name"], "prefix": row["prefix"], "createdAt": row["created_at"],
-        "status": "revoked" if row["revoked_at"] else "active",
+        "expiresAt": datetime.fromtimestamp(expiry, UTC).isoformat(timespec="seconds") if expiry is not None else None,
+        "status": business_key_status(row, now=business_key_now() if now is None else now),
     }
 
 
-def project_keys(connection: sqlite3.Connection, project_id: str) -> list[dict]:
+def project_keys(connection: sqlite3.Connection, project_id: str, *, now: int | None = None) -> list[dict]:
+    now = business_key_now() if now is None else now
     keys = connection.execute(
         """
-        SELECT id, name, prefix, created_at, revoked_at FROM business_keys
+        SELECT id, name, prefix, created_at, revoked_at, expires_at FROM business_keys
         WHERE project_id = ? ORDER BY created_at DESC, id DESC
         """,
         (project_id,),
     )
-    return [_public_key(key) for key in keys]
+    return [_public_key(key, now=now) for key in keys]
 
 
 @router.get("/keys")
@@ -410,25 +441,36 @@ def list_keys(request: Request, customer: CurrentCustomer) -> dict:
         return {"keys": project_keys(connection, customer.project_id)}
 
 
-@router.post("/keys", status_code=201)
-def create_key(payload: KeyCreate, request: Request, customer: CurrentCustomer) -> dict:
-    name = payload.name.strip()
+def _issue_key(request: Request, project_id: str, name: str, *, expires_in_seconds: int | None = None) -> dict:
+    name = name.strip()
     if not name or not name.isprintable():
         raise _error(422, "invalid_key_name", "请输入有效的密钥名称")
     secret = KEY_PREFIX + secrets.token_urlsafe(32)
+    now = business_key_now()
     key = {
         "id": f"key_{uuid4().hex}", "name": name, "prefix": secret[:16] + "…",
-        "created_at": _now(), "revoked_at": None,
+        "created_at": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"), "revoked_at": None,
+        "expires_at": now + expires_in_seconds if expires_in_seconds is not None else None,
     }
     with request.app.state.db.connect() as connection:
         connection.execute(
             """
-            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (key["id"], customer.project_id, name, key["prefix"], _digest(secret), key["created_at"]),
+            (key["id"], project_id, name, key["prefix"], _digest(secret), key["created_at"], key["expires_at"]),
         )
-    return {"key": _public_key(key), "secret": secret}
+    return {"key": _public_key(key, now=now), "secret": secret}
+
+
+@router.post("/keys", status_code=201)
+def create_key(payload: KeyCreate, request: Request, customer: CurrentCustomer) -> dict:
+    return _issue_key(request, customer.project_id, payload.name)
+
+
+@router.post("/keys/temporary", status_code=201)
+def create_temporary_key(payload: TemporaryKeyCreate, request: Request, customer: CurrentCustomer) -> dict:
+    return _issue_key(request, customer.project_id, payload.name, expires_in_seconds=payload.expires_in_seconds)
 
 
 @router.delete("/keys/{key_id}", status_code=204)

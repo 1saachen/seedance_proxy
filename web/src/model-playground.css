@@ -52,9 +52,10 @@
   padding-bottom: 0.9rem;
   border-bottom: 1px solid var(--line);
 }
-.model-key-state > span { color: var(--muted); font-size: 0.875rem; }
-.model-key-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.model-key-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 0.5rem; }
+.model-key-actions label { width: auto; }
 .model-key-note { color: var(--muted); font-size: 0.875rem; }
+.model-key-note small { display: block; margin-top: 0.2rem; font-size: inherit; }
 .model-panel-body > .secret-panel { margin-inline: 0; }
 .model-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .model-image { margin: 0 0 0.8rem; }

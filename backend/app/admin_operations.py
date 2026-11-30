@@ -118,16 +118,20 @@ def projects(
     query = q.strip().lower()
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN")
+        now = accounts.business_key_now()
         total = connection.execute("SELECT COUNT(*) " + PROJECT_SEARCH, (query, query)).fetchone()[0]
         rows = connection.execute(
-            """
+            f"""
             SELECT project.id, project.created_at AS createdAt, customer.id AS customerId, customer.email,
-                (SELECT COUNT(*) FROM business_keys WHERE project_id = project.id AND revoked_at IS NULL) AS activeKeys,
+                (SELECT COUNT(*) FROM business_keys WHERE project_id = project.id
+                    AND {accounts.BUSINESS_KEY_ACTIVE_SQL}) AS activeKeys,
+                (SELECT COUNT(*) FROM business_keys WHERE project_id = project.id
+                    AND revoked_at IS NULL AND expires_at <= ?) AS expiredKeys,
                 (SELECT COUNT(*) FROM business_keys WHERE project_id = project.id AND revoked_at IS NOT NULL) AS revokedKeys,
                 EXISTS (SELECT 1 FROM project_seedance_access WHERE project_id = project.id) AS seedanceEnabled
             """
             + PROJECT_SEARCH + " ORDER BY project.created_at DESC, project.id DESC LIMIT ? OFFSET ?",
-            (query, query, page_size, (page - 1) * page_size),
+            (now, now, query, query, page_size, (page - 1) * page_size),
         ).fetchall()
     return {
         "items": [{**dict(row), "seedanceEnabled": bool(row["seedanceEnabled"])} for row in rows],
@@ -143,7 +147,7 @@ def create_customer(credentials: accounts.Credentials, request: Request, admin: 
         record_audit(connection, admin, "customer.create", "project", customer.project_id, {"customerId": customer.id})
     return {
         "id": customer.project_id, "customerId": customer.id, "email": customer.email, "createdAt": created_at,
-        "activeKeys": 0, "revokedKeys": 0, "seedanceEnabled": False,
+        "activeKeys": 0, "expiredKeys": 0, "revokedKeys": 0, "seedanceEnabled": False,
     }
 
 
@@ -181,15 +185,18 @@ def update_project_key_limits(
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             """
-            SELECT id, name, prefix, created_at, revoked_at FROM business_keys
+            SELECT id, name, prefix, created_at, revoked_at, expires_at FROM business_keys
             WHERE id = ? AND project_id = ?
             """,
             (key_id, project_id),
         ).fetchone()
         if row is None:
             raise _error(404, "api_key_not_found", "业务 API Key 不存在")
-        if row["revoked_at"] is not None:
+        key = accounts._public_key(row)
+        if key["status"] == "revoked":
             raise _error(409, "api_key_revoked", "业务 API Key 已注销")
+        if key["status"] == "expired":
+            raise _error(409, "api_key_expired", "业务 API Key 已过期")
 
         metrics = key_limits.project_key_metrics(connection, project_id, key_id=key_id)[key_id]
         after = payload.model_dump(by_alias=True)
@@ -199,7 +206,7 @@ def update_project_key_limits(
             record_audit(connection, admin, "key.limits.update", "key", key_id, {
                 "projectId": project_id, "before": before, "after": after,
             })
-        return {**accounts._public_key(row), **metrics, **after}
+        return {**key, **metrics, **after}
 
 
 @router.get("/projects/{project_id}/usage")

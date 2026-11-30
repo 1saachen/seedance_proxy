@@ -210,29 +210,33 @@ def test_callbacks_retry_in_order_with_stable_event_ids_and_signed_local_payload
             assert connection.execute("SELECT COUNT(*) FROM video_callback_events").fetchone()[0] == 0
 
 
-@pytest.mark.parametrize("revoke_project", [False, True])
-def test_revoked_access_discards_queued_callbacks_before_delivery(tmp_path, revoke_project):
+@pytest.mark.parametrize("disabled_by", ["key_revoke", "key_expiry", "project_revoke"])
+def test_disabled_access_discards_queued_callbacks_before_delivery(tmp_path, disabled_by):
     provider = ArkTasks()
     with _test_client(tmp_path, provider, callback_poll_seconds=300) as client:
         csrf = _account(client, "callback@example.com")
         owner = _new_key(client, csrf)
         _submit(client, owner, callback_url="https://callback.example.com/events")
         database = client.app.state.db
-        if revoke_project:
+        if disabled_by == "project_revoke":
             project_id = client.get("/api/customer/me").json()["customer"]["projectId"]
             with database.connect() as connection:
                 set_seedance_access(connection, project_id, False)
-        else:
+        elif disabled_by == "key_revoke":
             key_id = client.get("/api/customer/keys").json()["keys"][0]["id"]
             assert client.delete(f"/api/customer/keys/{key_id}", headers={"X-CSRF-Token": csrf}).status_code == 204
+        else:
+            with database.connect() as connection:
+                connection.execute("UPDATE business_keys SET expires_at = 1")
 
         async def unexpected_send(*_):
-            raise AssertionError("revoked key still receives callbacks")
+            raise AssertionError("disabled key still receives callbacks")
 
         assert asyncio.run(video_callbacks.deliver_due(database, unexpected_send)) == 0
         with database.connect() as connection:
             assert connection.execute("SELECT COUNT(*) FROM video_task_callbacks").fetchone()[0] == 0
             assert connection.execute("SELECT COUNT(*) FROM video_callback_events").fetchone()[0] == 0
+            assert connection.execute("SELECT COUNT(*) FROM video_tasks").fetchone()[0] == 1
 
 
 def test_callback_transport_rejects_private_dns_without_connecting_and_pins_resolved_ip(monkeypatch):

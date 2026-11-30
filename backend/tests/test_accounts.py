@@ -1,14 +1,18 @@
 import hashlib
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app import accounts
 from app.accounts import SESSION_COOKIE
 from app.config import Settings
+from app.db import Database
 from app.main import create_app
 
 
 CUSTOMER_PATH = "/api/customer"
+TEMPORARY_KEYS_PATH = f"{CUSTOMER_PATH}/keys/temporary"
 PASSWORD = "example-password-123"
 
 
@@ -30,6 +34,7 @@ def test_disabled_registration_and_anonymous_access_are_rejected(tmp_path: Path)
         assert response.json()["detail"]["code"] == "registration_disabled"
         assert client.get(f"{CUSTOMER_PATH}/me").status_code == 401
         assert client.get(f"{CUSTOMER_PATH}/keys").status_code == 401
+        assert client.post(TEMPORARY_KEYS_PATH, json={"name": "trial", "expiresInSeconds": 900}).status_code == 401
         with client.app.state.db.connect() as connection:
             assert connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
 
@@ -115,6 +120,7 @@ def test_project_key_creation_isolated_revocable_and_never_listed_in_full(tmp_pa
         assert response.status_code == 201
         assert response.headers["cache-control"] == "no-store"
         issued = response.json()
+        assert issued["key"]["expiresAt"] is None
         key_id = issued["key"]["id"]
         secret = issued["secret"]
         assert secret.startswith("vap_live_")
@@ -144,6 +150,110 @@ def test_project_key_creation_isolated_revocable_and_never_listed_in_full(tmp_pa
         assert client.get("/v1/models", headers=headers).status_code == 401
         revoked = client.get(f"{CUSTOMER_PATH}/keys", headers=revoke_headers).json()["keys"][0]
         assert revoked["status"] == "revoked"
+
+
+def test_temporary_keys_expire_at_the_boundary_and_are_still_listed(tmp_path: Path, monkeypatch) -> None:
+    now = 1_800_000_000
+    monkeypatch.setattr(accounts, "business_key_now", lambda: now)
+    with _client(tmp_path / "temporary-keys.sqlite") as client:
+        alice = _register(client, "alice@example.com").json()
+        alice_token = client.cookies[SESSION_COOKIE]
+        alice_csrf = {"X-CSRF-Token": alice["csrfToken"]}
+        payload = {"name": "trial", "expiresInSeconds": 900}
+        assert client.post(TEMPORARY_KEYS_PATH, json=payload).status_code == 403
+        response = client.post(TEMPORARY_KEYS_PATH, headers=alice_csrf, json=payload)
+        assert response.status_code == 201
+        issued = response.json()
+        key_id = issued["key"]["id"]
+        expires = now + 900
+        assert datetime.fromisoformat(issued["key"]["expiresAt"]) == datetime.fromtimestamp(expires, UTC)
+        assert issued["key"]["status"] == "active"
+        public_headers = {"Authorization": f"Bearer {issued['secret']}"}
+        assert client.get(f"{CUSTOMER_PATH}/playground/key", headers=public_headers).status_code == 204
+
+        client.cookies.clear()
+        bob = _register(client, "bob@example.com").json()
+        assert client.get(f"{CUSTOMER_PATH}/playground/key", headers=public_headers).status_code == 403
+        assert client.get(f"{CUSTOMER_PATH}/keys").json() == {"keys": []}
+        assert client.delete(f"{CUSTOMER_PATH}/keys/{key_id}", headers={"X-CSRF-Token": bob["csrfToken"]}).status_code == 404
+
+        now = expires - 1
+        assert client.get("/v1/models", headers=public_headers).status_code == 200
+        # Authentication may finish just before expiry while admission starts after it.
+        with monkeypatch.context() as admission_clock:
+            ticks = iter((now, expires))
+            admission_clock.setattr(accounts, "business_key_now", lambda: next(ticks))
+            denied = client.get("/v1/models", headers=public_headers)
+            assert denied.status_code == 401
+            assert denied.json()["detail"]["code"] == "invalid_api_key"
+
+        now = expires
+        denied = client.get("/v1/models", headers=public_headers)
+        assert denied.status_code == 401 and denied.headers["www-authenticate"] == "Bearer"
+        assert denied.json()["detail"]["code"] == "invalid_api_key"
+        alice_cookie = {"Cookie": f"{SESSION_COOKIE}={alice_token}"}
+        denied_check = client.get(f"{CUSTOMER_PATH}/playground/key", headers={**public_headers, **alice_cookie})
+        assert denied_check.status_code == 403 and denied_check.json()["detail"]["code"] == "invalid_api_key"
+        listing = client.get(f"{CUSTOMER_PATH}/keys", headers=alice_cookie)
+        assert listing.json()["keys"] == [{**issued["key"], "status": "expired"}]
+        assert issued["secret"] not in listing.text
+        with client.app.state.db.connect() as connection:
+            row = connection.execute("SELECT expires_at, revoked_at FROM business_keys WHERE id = ?", (key_id,)).fetchone()
+            assert tuple(row) == (expires, None)
+            event_count = connection.execute("SELECT COUNT(*) FROM business_key_requests WHERE key_id = ?", (key_id,)).fetchone()[0]
+            assert event_count == 1
+
+        assert client.delete(f"{CUSTOMER_PATH}/keys/{key_id}", headers={**alice_cookie, **alice_csrf}).status_code == 204
+        revoked = client.get(f"{CUSTOMER_PATH}/keys", headers=alice_cookie).json()["keys"][0]
+        assert revoked == {**issued["key"], "status": "revoked"}
+
+
+def test_temporary_key_requires_a_bounded_integer_duration(tmp_path: Path) -> None:
+    with _client(tmp_path / "strict-ttl.sqlite") as client:
+        customer = _register(client, "alice@example.com").json()
+        headers = {"X-CSRF-Token": customer["csrfToken"]}
+        assert client.post(TEMPORARY_KEYS_PATH, headers=headers, json={"name": "missing expiry"}).status_code == 422
+        for duration in (None, 899, 86_401, "900", 900.0, True):
+            response = client.post(TEMPORARY_KEYS_PATH, headers=headers, json={"name": "bad", "expiresInSeconds": duration})
+            assert response.status_code == 422
+        permanent = client.post(f"{CUSTOMER_PATH}/keys", headers=headers, json={"name": "permanent"})
+        assert permanent.status_code == 201 and permanent.json()["key"]["expiresAt"] is None
+        longest = client.post(TEMPORARY_KEYS_PATH, headers=headers, json={"name": "temporary", "expiresInSeconds": 86_400})
+        assert longest.status_code == 201
+        key = longest.json()["key"]
+        elapsed = datetime.fromisoformat(key["expiresAt"]) - datetime.fromisoformat(key["createdAt"])
+        assert elapsed.total_seconds() == 86_400
+        assert len(client.get(f"{CUSTOMER_PATH}/keys").json()["keys"]) == 2
+
+
+def test_old_key_schema_can_be_initialized_twice_without_expiring_keys(tmp_path: Path) -> None:
+    path = tmp_path / "old-key-schema.sqlite"
+    secret = "vap_live_" + "a" * 43
+    created = "2025-01-01T00:00:00+00:00"
+    with Database(path).connect() as connection:
+        connection.executescript("""
+            CREATE TABLE projects (id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+            CREATE TABLE business_keys (
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL,
+                prefix TEXT NOT NULL, secret_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT
+            );
+        """)
+        connection.execute("INSERT INTO projects VALUES (?, ?)", ("prj_old", created))
+        connection.execute(
+            "INSERT INTO business_keys VALUES (?, ?, ?, ?, ?, ?, NULL)",
+            ("key_old", "prj_old", "old", "vap_live_aaaaaaa…", hashlib.sha256(secret.encode()).hexdigest(), created),
+        )
+
+    for _ in range(2):
+        with _client(path) as client:
+            assert client.get("/v1/models", headers={"Authorization": f"Bearer {secret}"}).status_code == 200
+            with client.app.state.db.connect() as connection:
+                assert accounts.project_keys(connection, "prj_old") == [{
+                    "id": "key_old", "name": "old", "prefix": "vap_live_aaaaaaa…",
+                    "createdAt": created, "expiresAt": None, "status": "active",
+                }]
+                columns = {row["name"]: (row["type"], row["notnull"]) for row in connection.execute("PRAGMA table_info(business_keys)")}
+                assert columns["expires_at"] == ("INTEGER", 0)
 
 
 def test_expired_session_and_malformed_credentials_are_safe(tmp_path: Path) -> None:

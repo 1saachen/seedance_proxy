@@ -54,7 +54,8 @@ REPORT_ROWS = """
         WHERE call.project_id = ? AND call.created_at >= ? AND call.created_at < ?
     ), report_rows AS (
         SELECT calls.*, key.name AS keyName, key.prefix AS keyPrefix,
-            CASE WHEN key.revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS keyStatus
+            CASE WHEN key.revoked_at IS NOT NULL THEN 'revoked'
+                 WHEN key.expires_at <= ? THEN 'expired' ELSE 'active' END AS keyStatus
         FROM calls JOIN business_keys AS key ON key.id = calls.keyId AND key.project_id = ?
 """
 
@@ -107,7 +108,7 @@ class _ExactSum:
 
 
 def _report_query(
-    connection: sqlite3.Connection, project_id: str, options: ReportFilters, video_access: bool,
+    connection: sqlite3.Connection, project_id: str, options: ReportFilters, video_access: bool, *, now: int,
 ) -> tuple[str, tuple]:
     if options.key_id and not connection.execute(
         "SELECT 1 FROM business_keys WHERE project_id = ? AND id = ?", (project_id, options.key_id),
@@ -117,8 +118,8 @@ def _report_query(
     conditions = []
     bindings = [
         video_access, HISTORICAL_MODEL_ID, video_access, model_access.HISTORICAL_MODEL_LABEL,
-        project_id, start, end, key_limits.general_request_cutoff(int(datetime.now(SHANGHAI).timestamp())),
-        project_id, start, end, project_id,
+        project_id, start, end, key_limits.general_request_cutoff(now),
+        project_id, start, end, now, project_id,
     ]
     for condition, selected in (("key.id = ?", options.key_id), ("calls.modelId = ?", options.model)):
         if selected is not None:
@@ -191,11 +192,12 @@ def report(
     project_id = customer.project_id
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN")
+        now = accounts.business_key_now()
         video_access = model_access.has_seedance_access(connection, project_id)
-        query, bindings = _report_query(connection, project_id, options, video_access)
+        query, bindings = _report_query(connection, project_id, options, video_access, now=now)
         summary = _summarize(connection, query, bindings)
         items = list(_items(connection, query, bindings, page=page, page_size=page_size))
-        keys = accounts.project_keys(connection, project_id)
+        keys = accounts.project_keys(connection, project_id, now=now)
         models = _models(connection, project_id, video_access)
     return {
         "from": options.start.isoformat(), "to": options.end.isoformat(), "currency": "CNY",
@@ -218,8 +220,9 @@ def report_csv(request: Request, customer: accounts.CurrentCustomer, options: Re
     try:
         with request.app.state.db.connect() as connection:
             connection.execute("BEGIN")
+            now = accounts.business_key_now()
             video_access = model_access.has_seedance_access(connection, project_id)
-            query, bindings = _report_query(connection, project_id, options, video_access)
+            query, bindings = _report_query(connection, project_id, options, video_access, now=now)
             stream.write("\ufeff")
             writer = csv.writer(stream)
             writer.writerow(CSV_FIELDS)

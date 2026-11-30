@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from app import admin_auth, billing, key_limits, statements
+from app import accounts, admin_auth, billing, key_limits, statements
 from app.config import Settings
 from app.main import create_app
 from app.model_api import DRAFT_MODEL, SEEDANCE_MODELS
@@ -209,6 +209,32 @@ def test_operator_key_limit_updates_are_scoped_strict_and_audited_once(tmp_path:
         assert key["secret"] not in audit.text
         client.cookies.delete(admin_auth.SESSION_COOKIE)
         assert client.put(url, headers=csrf, json=configured).status_code == 401
+
+
+def test_expired_key_is_counted_separately_and_disallows_limit_edits(tmp_path: Path, monkeypatch) -> None:
+    now = 1_800_000_000
+    monkeypatch.setattr(accounts, "business_key_now", lambda: now)
+    with _client(tmp_path / "expired-key.sqlite") as client:
+        csrf = _login_admin(client)
+        project = _create_project(client, csrf, "expiry@example.test")
+        customer = _open_customer(client, project["email"])
+        creation = client.post(f"{CUSTOMER}/keys/temporary", headers={"X-CSRF-Token": customer["csrfToken"]}, json={
+            "name": "Temporary fixture", "expiresInSeconds": 900,
+        })
+        assert creation.status_code == 201, creation.text
+        key = creation.json()["key"]
+        url = f"{ADMIN}/projects/{project['id']}/keys"
+        assert client.get(url).json()["keys"][0]["status"] == "active"
+
+        now += 900
+        overview = client.get(f"{ADMIN}/projects").json()["items"][0]
+        assert (overview["activeKeys"], overview["expiredKeys"], overview["revokedKeys"]) == (0, 1, 0)
+        items = client.get(url).json()["keys"]
+        assert items == [{**key, "status": "expired", "concurrencyLimit": None, "rpmLimit": None, **EMPTY_KEY_USAGE}]
+        changed = client.put(f"{url}/{key['id']}/limits", headers=csrf, json={"concurrencyLimit": 1, "rpmLimit": 2})
+        assert changed.status_code == 409
+        assert changed.json()["detail"]["code"] == "api_key_expired"
+        assert all(item["action"] != "key.limits.update" for item in client.get(f"{ADMIN}/audit").json()["items"])
 
 
 def test_key_limit_changes_roll_back_if_auditing_fails(tmp_path: Path) -> None:

@@ -120,6 +120,20 @@ test('API Key changes and logout send CSRF and never use a bearer secret', async
   }
 });
 
+test('temporary API Key creation uses its dedicated endpoint and sends lifetime in seconds', async (t) => {
+  const created = { key: { expiresAt: '2026-12-01T01:00:00Z' }, secret: 'fixture-secret' };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => json(created, 201));
+  const controller = new AbortController();
+
+  assert.deepEqual(await customerApi.createTemporaryKey('模型体验', 3600, 'fixture-only', controller.signal), created);
+  const [[path, options]] = fetch.mock.calls.map(({ arguments: args }) => args);
+  assert.equal(path, '/api/customer/keys/temporary');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.headers['X-CSRF-Token'], 'fixture-only');
+  assert.equal(options.signal, controller.signal);
+  assert.deepEqual(JSON.parse(options.body), { name: '模型体验', expiresInSeconds: 3600 });
+});
+
 test('expired sessions preserve status and do not replay mutations', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => json({ detail: 'fixture' }, 401));
   await assert.rejects(

@@ -123,9 +123,10 @@ def _claim(database: Database, now: int) -> list[sqlite3.Row]:
                            JOIN video_tasks task ON task.id = callback.task_id
                            JOIN business_keys account_key ON account_key.id = task.key_id
                            LEFT JOIN project_seedance_access access ON access.project_id = task.project_id
-                           WHERE account_key.revoked_at IS NOT NULL OR access.project_id IS NULL"""
-        connection.execute(f"DELETE FROM video_callback_events WHERE task_id IN ({disabled_tasks})")
-        connection.execute(f"DELETE FROM video_task_callbacks WHERE task_id IN ({disabled_tasks})")
+                           WHERE account_key.revoked_at IS NOT NULL OR account_key.expires_at <= ?
+                              OR access.project_id IS NULL"""
+        connection.execute(f"DELETE FROM video_callback_events WHERE task_id IN ({disabled_tasks})", (now,))
+        connection.execute(f"DELETE FROM video_task_callbacks WHERE task_id IN ({disabled_tasks})", (now,))
         claimed = connection.execute("""
             UPDATE video_callback_events SET lease_until = ?
             WHERE sequence IN (

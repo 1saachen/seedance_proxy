@@ -153,6 +153,23 @@ def test_report_redacts_restricted_models_and_does_not_read_the_demo_snapshot(tm
         assert VIDEO_MODEL not in download.text and model_access.HISTORICAL_MODEL_LABEL in download.text
 
 
+def test_expired_key_remains_available_for_usage_filtering_and_export(tmp_path):
+    app = _app(tmp_path / "expired-key.sqlite")
+    with TestClient(app) as client:
+        owner = _owner(client, "expiry@example.test")
+        with app.state.db.connect() as connection:
+            _general_call(connection, owner, "chat_prior", "text", "2026-12-01T03:00:00Z", prompt=2, completion=1)
+            connection.execute("UPDATE business_keys SET expires_at = 1 WHERE id = ?", (owner[1],))
+        params = {**DAY, "keyId": owner[1]}
+        report = client.get(REPORT, params=params, headers=_session(owner))
+        assert report.status_code == 200
+        assert report.json()["keys"][0]["status"] == "expired"
+        assert [(item["id"], item["keyStatus"]) for item in report.json()["items"]] == [("chat_prior", "expired")]
+        download = client.get(REPORT + ".csv", params=params, headers=_session(owner))
+        rows = list(csv.DictReader(StringIO(download.content.decode("utf-8-sig"))))
+        assert [(row["id"], row["keyStatus"]) for row in rows] == [("chat_prior", "expired")]
+
+
 def test_report_reads_exact_amounts_beyond_sqlite_integer_sum(tmp_path):
     app = _app(tmp_path / "precision.sqlite")
     with TestClient(app) as client:
