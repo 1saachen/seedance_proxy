@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
+import { KeyReveal } from './key-reveal.jsx';
 import { httpsImageUrl, modelApi } from './model-api.js';
 import { ExperienceFrame } from './model-experience.jsx';
 import './model-playground.css';
@@ -29,9 +30,10 @@ function Answer({ output, busy, view, imageMode }) {
   ));
 }
 
-export function ModelPlayground({ onExpired }) {
+export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const [inputKey, setInputKey] = useState('');
   const [activeKey, setActiveKey] = useState('');
+  const [createdSecret, setCreatedSecret] = useState('');
   const [models, setModels] = useState([]);
   const [mode, setMode] = useState('text');
   const [selectedModel, setSelectedModel] = useState('');
@@ -69,6 +71,21 @@ export function ModelPlayground({ onExpired }) {
     }
   }
 
+  async function connectKey(key, signal) {
+    try {
+      await customerApi.verifyPlaygroundKey(key, signal);
+    } catch (error) {
+      if (error.status === 401 && !signal.aborted) onExpired(true);
+      throw error;
+    }
+    const response = await modelApi.list(key, signal);
+    signal.throwIfAborted();
+    const publicModels = response.data.filter((item) => item && typeof item.id === 'string' && ['text', 'image'].includes(item.type));
+    setModels(publicModels);
+    setActiveKey(key);
+    setInputKey('');
+  }
+
   function connect(event) {
     event.preventDefault();
     const key = inputKey.trim();
@@ -76,18 +93,25 @@ export function ModelPlayground({ onExpired }) {
       setError('请填写工作台生成的业务 Key。');
       return;
     }
-    action('connect', async (signal) => {
+    void action('connect', (signal) => connectKey(key, signal));
+  }
+
+  function createKey() {
+    void action('create', async (signal) => {
+      let created;
       try {
-        await customerApi.verifyPlaygroundKey(key, signal);
+        created = await customerApi.createKey('模型体验', csrfToken, signal);
       } catch (error) {
         if (error.status === 401 && !signal.aborted) onExpired(true);
         throw error;
       }
-      const response = await modelApi.list(key, signal);
-      const publicModels = response.data.filter((item) => item && typeof item.id === 'string' && ['text', 'image'].includes(item.type));
-      setModels(publicModels);
-      setActiveKey(key);
-      setInputKey('');
+      onKeysChanged();
+      signal.throwIfAborted();
+      const { secret } = created;
+      if (typeof secret !== 'string' || !keyPattern.test(secret)) throw new Error('Invalid created API Key');
+      setInputKey(secret);
+      setCreatedSecret(secret);
+      await connectKey(secret, signal);
     });
   }
 
@@ -136,6 +160,7 @@ export function ModelPlayground({ onExpired }) {
   function resetKey() {
     setActiveKey('');
     setInputKey('');
+    setCreatedSecret('');
     setModels([]);
     setResult(null);
     setError('');
@@ -172,11 +197,18 @@ export function ModelPlayground({ onExpired }) {
                   <input required type="password" autoComplete="off" spellCheck={false} value={inputKey}
                     placeholder="vap_live_…" onChange={(event) => setInputKey(event.target.value)} disabled={Boolean(pending)} />
                 </label>
-                <button className="button secondary" type="submit" disabled={Boolean(pending)}>
-                  {pending === 'connect' ? '正在验证…' : '连接 API Key'}
-                </button>
+                <div className="model-key-actions">
+                  <button className="button secondary" type="submit" disabled={Boolean(pending)}>
+                    {pending === 'connect' ? '正在验证…' : '连接 API Key'}
+                  </button>
+                  <button className="button secondary" type="button" onClick={createKey} disabled={Boolean(pending || createdSecret)}>
+                    {pending === 'create' ? '正在创建…' : '创建体验 Key'}
+                  </button>
+                </div>
+                <p className="model-key-note">体验 Key 有效至撤销，可在「API 接入」管理。</p>
               </form>
             )}
+            {createdSecret && <KeyReveal secret={createdSecret} onClose={() => setCreatedSecret('')} />}
             <form className="model-form" onSubmit={generate}>
               <fieldset disabled={Boolean(pending)}>
                 <label>

@@ -53,6 +53,9 @@
   border-bottom: 1px solid var(--line);
 }
 .model-key-state > span { color: var(--muted); font-size: 0.875rem; }
+.model-key-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.model-key-note { color: var(--muted); font-size: 0.875rem; }
+.model-panel-body > .secret-panel { margin-inline: 0; }
 .model-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .model-image { margin: 0 0 0.8rem; }
 .model-image img { display: block; width: 100%; height: auto; border-radius: 0.5rem; }

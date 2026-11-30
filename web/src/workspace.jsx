@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
+import { KeyReveal } from './key-reveal.jsx';
 import { ModelPlayground } from './model-playground.jsx';
 import { SpendTrend } from './spend-trend.jsx';
 import { formatDate, formatNumber, Status } from './workbench-format.jsx';
@@ -175,40 +176,6 @@ function Overview({ customer, keys, month, onExpired }) {
         </section>
       </div>
     </>
-  );
-}
-
-function KeyReveal({ secret, onClose }) {
-  const [message, setMessage] = useState('');
-  const title = useRef(null);
-  useEffect(() => {
-    title.current.focus();
-  }, []);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(secret);
-      setMessage('已复制 API Key。');
-    } catch {
-      setMessage('剪贴板不可用，请选中并手动复制。');
-    }
-  }
-  return (
-    <div className="secret-panel">
-      <h3 tabIndex={-1} ref={title}>
-        复制新建的 API Key
-      </h3>
-      <p>请妥善保存这枚 Key。关闭后只能看到前缀。</p>
-      <code className="secret-value">{secret}</code>
-      <div className="row-actions">
-        <button className="button primary" onClick={copy}>
-          复制 API Key
-        </button>
-        <button className="button secondary" onClick={onClose}>
-          关闭
-        </button>
-      </div>
-      {message && <p role="status">{message}</p>}
-    </div>
   );
 }
 
@@ -905,7 +872,9 @@ export function Workspace({ session, onSessionEnded }) {
             <SetupGuide />
           </>
         )}
-        {section.id === 'models' && <ModelPlayground onExpired={onSessionEnded} />}
+        {section.id === 'models' && (
+          <ModelPlayground csrfToken={session.csrfToken} onExpired={onSessionEnded} onKeysChanged={keys.refresh} />
+        )}
         {seedanceEnabled && (
           <Suspense fallback={section.seedanceOnly ? <p role="status">正在加载…</p> : null}>
             <div hidden={section.id !== 'playground'}>
