@@ -43,6 +43,16 @@
   color: var(--text);
 }
 .model-form textarea { resize: vertical; }
+.model-catalog-note { margin-top: -0.5rem; color: var(--muted); font-size: 0.875rem; }
+.model-advanced-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  gap: 0.65rem;
+}
+.model-advanced-fields :is(label, .model-advanced-field) { min-width: 0; }
+.model-advanced-field { display: grid; gap: 0.35rem; }
+.model-reference-url { grid-column: 1 / -1; }
 .model-key-state {
   display: flex;
   align-items: center;

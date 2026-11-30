@@ -4,7 +4,18 @@ const groupIdPattern = /^grp_[0-9a-f]{32}$/;
 const uploadIdPattern = /^upl_[0-9a-f]{32}$/;
 const assetIdPattern = /^ast_[0-9a-f]{32}$/;
 const modelIdPattern = /^doubao-seedance-[A-Za-z0-9.-]{1,62}$/;
-const legacyDurations = { 'doubao-seedance-2.5': 30, 'doubao-seedance-2.0': 15 };
+const legacyVariantResolutions = ['480p', '720p'];
+const legacyStandardResolutions = [...legacyVariantResolutions, '1080p'];
+const legacyVideoModels = {
+  'doubao-seedance-2.5': { maxDuration: 30, resolutions: legacyStandardResolutions, audioOnly: true, allowsOutputFormat: true },
+  'doubao-seedance-2.5-flash': { maxDuration: 30, resolutions: legacyVariantResolutions, audioOnly: true, allowsOutputFormat: true },
+  'doubao-seedance-2.0': { maxDuration: 15, resolutions: legacyStandardResolutions, audioOnly: false, allowsOutputFormat: false },
+  'doubao-seedance-2.0-fast': { maxDuration: 15, resolutions: legacyVariantResolutions, audioOnly: false, allowsOutputFormat: false },
+  'doubao-seedance-2.0-mini': { maxDuration: 15, resolutions: legacyVariantResolutions, audioOnly: false, allowsOutputFormat: false },
+};
+const videoOptionTypes = {
+  ratio: 'string', generate_audio: 'boolean', watermark: 'boolean', seed: 'number', output_format: 'string',
+};
 
 export const mediaKinds = {
   Image: { label: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff'], mib: 30 },
@@ -77,25 +88,28 @@ function readId(value, pattern) {
 }
 
 function readVideoModel(id, video) {
+  const legacy = Object.hasOwn(legacyVideoModels, id) ? legacyVideoModels[id] : null;
   if (video === undefined) {
-    // Older servers only advertise the two standard models and omit capabilities.
-    if (!Object.hasOwn(legacyDurations, id)) return null;
+    // Keep conservative limits for aliases advertised by servers without capability metadata.
+    if (!legacy) return null;
     return {
-      id, maxDuration: legacyDurations[id], resolutions: ['480p', '720p', '1080p'],
-      audioOnly: id === 'doubao-seedance-2.5', referenceLimits: { Image: 9, Video: 3, Audio: 3 },
+      id, ...legacy, resolutions: [...legacy.resolutions], referenceLimits: { Image: 9, Video: 3, Audio: 3 },
     };
   }
-  const { max_duration: maxDuration, resolutions, audio_only: audioOnly } = video ?? {};
+  const {
+    max_duration: maxDuration, resolutions, audio_only: audioOnly,
+    frame_ratio_adaptive: allowsOutputFormat = legacy?.allowsOutputFormat ?? false,
+  } = video ?? {};
   const referenceLimits = {
     Image: video?.max_reference_images, Video: video?.max_reference_videos, Audio: video?.max_reference_audios,
   };
-  if (!Number.isSafeInteger(maxDuration) || maxDuration < 4 || typeof audioOnly !== 'boolean' ||
+  if (!Number.isSafeInteger(maxDuration) || maxDuration < 4 || typeof audioOnly !== 'boolean' || typeof allowsOutputFormat !== 'boolean' ||
     !Array.isArray(resolutions) || !resolutions.length ||
     !resolutions.every((resolution) => typeof resolution === 'string' && /^(?:[1-9]\d{2,3}p|4k)$/.test(resolution)) ||
     !Object.values(referenceLimits).every((limit) => Number.isSafeInteger(limit) && limit >= 0)) {
     throw new VideoApiError('invalid_response');
   }
-  return { id, maxDuration, resolutions: [...new Set(resolutions)], audioOnly, referenceLimits };
+  return { id, maxDuration, resolutions: [...new Set(resolutions)], audioOnly, allowsOutputFormat, referenceLimits };
 }
 
 export async function listVideoModels(key, signal) {
@@ -117,10 +131,18 @@ export async function getVideoTask(key, id, signal) {
   return result;
 }
 
-export function createVideoRun({ model, prompt, duration, resolution, media }) {
+export function createVideoRun({ model, prompt, duration, resolution, media, options }) {
   const requestId = crypto.randomUUID();
+  const requestOptions = {};
+  for (const [field, type] of Object.entries(videoOptionTypes)) {
+    if (!options || !Object.hasOwn(options, field)) continue;
+    const value = options[field];
+    if (typeof value !== type || (field === 'seed' && !Number.isSafeInteger(value))) continue;
+    requestOptions[field] = value;
+  }
   return {
     model, prompt, duration, resolution, requestId,
+    options: Object.freeze(requestOptions),
     groupName: `视频体验 ${requestId}`,
     media: media.map(({ file, kind }) => ({ file, kind, uploadKey: crypto.randomUUID() })),
   };
@@ -231,6 +253,7 @@ export async function submitVideoRun(key, run, signal, onStep) {
     content: [{ type: 'text', text: run.prompt }, ...run.media.map(referenceContent)],
     duration: run.duration,
     resolution: run.resolution,
+    ...run.options,
   };
   onStep('submit');
   signal.throwIfAborted();

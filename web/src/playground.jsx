@@ -9,6 +9,8 @@ import {
 import { formatDate, formatNumber, Status } from './workbench-format.jsx';
 import './playground.css';
 
+const ratios = ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'];
+const maxSeed = 2 ** 31 - 1;
 const selectableFiles = Object.values(mediaKinds).flatMap(({ extensions }) => extensions.map((ext) => `.${ext}`)).join(',');
 const modelLabels = {
   'doubao-seedance-2.5': 'Seedance 2.5',
@@ -251,11 +253,11 @@ function ReferenceFiles({ selected, setSelected, referenceLimits, mediaProblem }
     <div className="playground-reference">
       <details className="experience-advanced">
         <summary>
-          <span>高级参数</span>
-          <small>{selected.length ? `已选 ${selected.length} 个参考文件` : '参考素材（可选）'}</small>
+          <span>参考素材</span>
+          <small>{selected.length ? `已选 ${selected.length} 个参考文件` : '可选'}</small>
         </summary>
         <div className="playground-field">
-          <label htmlFor="playground-media">参考素材</label>
+          <label htmlFor="playground-media">添加参考素材</label>
           <input id="playground-media" type="file" accept={selectableFiles} multiple disabled={!referenceLimits}
             aria-describedby={referenceLimits ? 'playground-media-note' : undefined} onChange={addFiles} />
           {referenceLimits && (
@@ -283,6 +285,47 @@ function ReferenceFiles({ selected, setSelected, referenceLimits, mediaProblem }
       {error && <p className="message error" role="alert">{error}</p>}
       {mediaProblem && <p className="message error" role="alert">{mediaProblem}</p>}
     </div>
+  );
+}
+
+function VideoToggle({ id, label, value, onChange }) {
+  return (
+    <div className="playground-field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">模型默认</option>
+        <option value="on">开启</option>
+        <option value="off">关闭</option>
+      </select>
+    </div>
+  );
+}
+
+function VideoAdvancedOptions({ settings, change, allowsOutputFormat }) {
+  const configured = Boolean(settings.watermark || settings.seed || (allowsOutputFormat && settings.outputFormat));
+  return (
+    <details className="experience-advanced" onInvalid={(event) => { event.currentTarget.open = true; }}>
+      <summary><span>高级参数</span>{configured && <small>已设置</small>}</summary>
+      <div className="playground-field-pair">
+        <VideoToggle id="playground-watermark" label="水印" value={settings.watermark} onChange={(value) => change('watermark', value)} />
+        <div className="playground-field">
+          <label htmlFor="playground-seed">随机种子</label>
+          <input id="playground-seed" type="number" min={-1} max={maxSeed} value={settings.seed}
+            placeholder="模型默认" aria-describedby="playground-seed-note" onChange={(event) => change('seed', event.target.value)} />
+          <p className="playground-hint" id="playground-seed-note">-1 为随机，也可填写 0 至 2147483647。</p>
+        </div>
+        {allowsOutputFormat && (
+          <div className="playground-field">
+            <label htmlFor="playground-output-format">输出格式</label>
+            <select id="playground-output-format" value={settings.outputFormat} onChange={(event) => change('outputFormat', event.target.value)}>
+              <option value="">模型默认</option>
+              <option value="mp4">MP4</option>
+              <option value="mov">MOV</option>
+            </select>
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -337,7 +380,12 @@ function completedVideoMetadata({ id, task }) {
   const result = { id, status: 'succeeded' };
   if (Object.hasOwn(modelLabels, task?.model)) result.model = task.model;
   if (['480p', '720p', '1080p', '4k'].includes(task?.resolution)) result.resolution = task.resolution;
+  if (ratios.includes(task?.ratio)) result.ratio = task.ratio;
   if (['mp4', 'mov'].includes(task?.output_format)) result.output_format = task.output_format;
+  if (Number.isInteger(task?.seed) && task.seed >= -1 && task.seed <= maxSeed) result.seed = task.seed;
+  for (const field of ['generate_audio', 'watermark']) {
+    if (typeof task?.[field] === 'boolean') result[field] = task[field];
+  }
   for (const field of ['duration', 'created_at', 'updated_at']) {
     const value = task?.[field];
     if (Number.isSafeInteger(value) && value > 0) result[field] = value;
@@ -429,7 +477,9 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const [prompt, setPrompt] = useState('');
   const [media, setMedia] = useState([]);
   const [duration, setDuration] = useState('4');
+  const [autoDuration, setAutoDuration] = useState(false);
   const [chosenResolution, setChosenResolution] = useState('480p');
+  const [settings, setSettings] = useState({ ratio: '', audio: '', watermark: '', seed: '', outputFormat: '' });
   const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
   const operation = useRef(null);
@@ -439,10 +489,11 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const model = models.find(({ id }) => id === chosenModel) ?? models[0];
   const resolutions = model?.resolutions ?? [];
   const resolution = chooseResolution(resolutions, chosenResolution);
-  const seconds = Number(duration);
+  const manualSeconds = Number(duration);
+  const seconds = autoDuration ? -1 : manualSeconds;
   const mediaProblem = getMediaProblem(model, media);
   const ready = Boolean(videoKey && model && prompt.trim() && !mediaProblem &&
-    Number.isInteger(seconds) && seconds >= 4 && seconds <= model.maxDuration);
+    (autoDuration || (Number.isInteger(manualSeconds) && manualSeconds >= 4 && manualSeconds <= model.maxDuration)));
   const locked = busy || Boolean(job?.continuable);
 
   useEffect(() => () => operation.current?.abort(), [active]);
@@ -534,10 +585,22 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   function startVideo(event) {
     event.preventDefault();
     if (!ready || locked || operation.current) return;
-    const run = createVideoRun({ model: model.id, prompt: prompt.trim(), duration: seconds, resolution, media });
+    const { ratio, audio, watermark, seed, outputFormat } = settings;
+    const options = {
+      ...(ratio && { ratio }),
+      ...(audio && { generate_audio: audio === 'on' }),
+      ...(watermark && { watermark: watermark === 'on' }),
+      ...(seed !== '' && { seed: Number(seed) }),
+      ...(model.allowsOutputFormat && outputFormat && { output_format: outputFormat }),
+    };
+    const run = createVideoRun({ model: model.id, prompt: prompt.trim(), duration: seconds, resolution, media, options });
     current.current = run;
     setJob(null);
     void runVideo(run);
+  }
+
+  function changeOption(name, value) {
+    setSettings((previous) => ({ ...previous, [name]: value }));
   }
 
   function endTracking() {
@@ -561,12 +624,13 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                   const next = models.find(({ id }) => id === event.target.value);
                   if (!next) return;
                   setChosenModel(next.id);
-                  if (seconds > next.maxDuration) setDuration(String(next.maxDuration));
+                  if (manualSeconds > next.maxDuration) setDuration(String(next.maxDuration));
                   setChosenResolution(chooseResolution(next.resolutions, resolution));
                 }}>
                   {!models.length && <option value="">{!videoKey ? '连接 API Key 后选择' : '选择模型'}</option>}
                   {models.map(({ id }) => <option value={id} key={id}>{modelLabels[id] ?? id}</option>)}
                 </select>
+                {models.length > 0 && <p className="playground-hint">当前 Key 可体验 {models.length} 款视频模型。</p>}
                 {videoKey && !catalog.error && !models.length && (
                   <p className="playground-hint" role="status">{catalog.models ? '当前没有可用的 Seedance 模型。' : '正在加载模型…'}</p>
                 )}
@@ -585,8 +649,13 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
               <div className="playground-field-pair">
                 <div className="playground-field">
                   <label htmlFor="playground-duration">时长（秒）</label>
-                  <input id="playground-duration" type="number" required min={4} max={model?.maxDuration} value={duration} disabled={!model}
+                  <input id="playground-duration" type="number" required min={4} max={model?.maxDuration}
+                    value={autoDuration ? '' : duration} disabled={!model || autoDuration} placeholder={autoDuration ? '由模型决定' : undefined}
                     onChange={(event) => setDuration(event.target.value)} />
+                  <label className="playground-inline-check">
+                    <input type="checkbox" checked={autoDuration} onChange={(event) => setAutoDuration(event.target.checked)} />
+                    自动时长
+                  </label>
                 </div>
                 <div className="playground-field">
                   <label htmlFor="playground-resolution">分辨率</label>
@@ -596,8 +665,19 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                   {resolution === '4k' && <p className="playground-hint">4K 视频使用 H.265 编码。若浏览器无法预览，可以下载后用本地播放器打开。</p>}
                 </div>
               </div>
+              <div className="playground-field-pair">
+                <div className="playground-field">
+                  <label htmlFor="playground-ratio">画面比例</label>
+                  <select id="playground-ratio" value={settings.ratio} onChange={(event) => changeOption('ratio', event.target.value)}>
+                    <option value="">模型默认</option>
+                    {ratios.map((ratio) => <option value={ratio} key={ratio}>{ratio === 'adaptive' ? '自适应' : ratio}</option>)}
+                  </select>
+                </div>
+                <VideoToggle id="playground-audio" label="生成音频" value={settings.audio} onChange={(value) => changeOption('audio', value)} />
+              </div>
               <ReferenceFiles key={model?.id} selected={media} setSelected={setMedia}
                 referenceLimits={model?.referenceLimits} mediaProblem={mediaProblem} />
+              <VideoAdvancedOptions settings={settings} change={changeOption} allowsOutputFormat={model?.allowsOutputFormat} />
               <div className="playground-submit">
                 <button className="button primary" disabled={!ready} type="submit">生成视频</button>
               </div>
