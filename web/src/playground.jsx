@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
+import { ExperienceKeyOptions, businessKeyPattern, readTemporaryExperienceKey } from './experience-key.jsx';
+import { KeyReveal } from './key-reveal.jsx';
 import { ExperienceFrame } from './model-experience.jsx';
 import {
   createVideoRun, getVideoTask, httpsVideoUrl, listVideoModels, mediaKinds, submitVideoRun, waitForPoll,
 } from './playground-api.js';
-import { formatNumber, Status } from './workbench-format.jsx';
+import { formatDate, formatNumber, Status } from './workbench-format.jsx';
 import './playground.css';
 
-const keyPattern = /^vap_live_[A-Za-z0-9_-]{43}$/;
 const selectableFiles = Object.values(mediaKinds).flatMap(({ extensions }) => extensions.map((ext) => `.${ext}`)).join(',');
 const modelLabels = {
   'doubao-seedance-2.5': 'Seedance 2.5',
@@ -60,7 +61,7 @@ function businessError(error) {
   }
   if (Object.hasOwn(failureMessages, error.code)) return failureMessages[error.code];
   switch (error.status) {
-    case 401: return '业务 Key 已失效，请检查或更换 Key。';
+    case 401: return '业务 Key 已失效，请连接本项目的有效 Key。';
     case 403: return '当前业务 Key 无法执行此操作。';
     case 404: return '该记录不可访问，请核对业务 Key。';
     case 413: return '参考文件超过大小限制。';
@@ -99,31 +100,33 @@ function useVideoModels(active, videoKey) {
   return { ...current, reload: () => setRevision((value) => value + 1) };
 }
 
-function VideoKey({ active, csrfToken, onExpired, videoKey, setVideoKey, onKeysChanged, working }) {
-  const [draft, setDraft] = useState('');
+function VideoKey({ active, csrfToken, onExpired, videoKey, expiresAt, onKeyChange, onKeysChanged, working, connectionError }) {
+  const [draft, setDraft] = useState(null);
+  const [issued, setIssued] = useState(null);
   const [activity, setActivity] = useState('');
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [copyAvailable, setCopyAvailable] = useState(false);
   const operation = useRef(null);
   const input = useRef(null);
   const verifiedControl = useRef(null);
   const focusNext = useRef(null);
-  const createdDraft = useRef(false);
+  const previousKey = useRef(videoKey);
 
   useEffect(() => () => operation.current?.abort(), [active]);
   useEffect(() => {
+    if (!videoKey && previousKey.current) setIssued(null);
+    previousKey.current = videoKey;
     if (!active) return;
     if (videoKey && focusNext.current === 'verified') verifiedControl.current?.focus();
     if (!videoKey && focusNext.current === 'entry') input.current?.focus();
     focusNext.current = null;
   }, [active, videoKey]);
-  const canCopy = copyAvailable && Boolean(videoKey);
 
-  async function connect(create) {
+  async function connect(lifetime) {
     if (!active || operation.current || working) return;
-    let key = draft.trim();
-    if (!create && !keyPattern.test(key)) {
+    const create = lifetime !== undefined;
+    let secret = draft?.secret.trim() ?? '';
+    let expiry = draft?.expiresAt;
+    if (!create && !businessKeyPattern.test(secret)) {
       setError('请输入完整的业务 API Key。');
       input.current?.focus();
       return;
@@ -131,31 +134,32 @@ function VideoKey({ active, csrfToken, onExpired, videoKey, setVideoKey, onKeysC
     const controller = new AbortController();
     let verifying = !create;
     operation.current = controller;
-    setActivity(create ? 'create' : 'verify');
+    setActivity(create ? 'create' : 'connect');
     setError('');
-    setNotice('');
     try {
       if (create) {
-        const result = await customerApi.createKey('视频体验', csrfToken, controller.signal);
+        const result = await customerApi.createTemporaryKey('视频体验', lifetime, csrfToken, controller.signal);
         onKeysChanged();
         controller.signal.throwIfAborted();
-        key = result.secret;
-        if (!keyPattern.test(key)) throw new Error('Invalid key response');
-        setDraft(key);
-        createdDraft.current = true;
+        const temporary = readTemporaryExperienceKey(result);
+        if (!temporary) {
+          setError('暂时无法验证临时 Key 的有效期，请稍后重试。');
+          return;
+        }
+        ({ secret, expiresAt: expiry } = temporary);
+        setDraft(temporary);
+        setIssued(temporary);
       }
       verifying = true;
-      await customerApi.verifyPlaygroundKey(key, controller.signal);
+      await customerApi.verifyPlaygroundKey(secret, controller.signal);
       controller.signal.throwIfAborted();
-      focusNext.current = 'verified';
-      setCopyAvailable(createdDraft.current);
-      createdDraft.current = false;
-      setVideoKey(key);
-      setDraft('');
+      if (!create && !issued) focusNext.current = 'verified';
+      onKeyChange(secret, expiry);
+      setDraft(null);
     } catch (caught) {
       if (controller.signal.aborted) return;
       if (caught.status === 401) onExpired(true);
-      else if (caught.status === 403 && verifying) setError('请使用当前项目有效的业务 Key。');
+      else if (caught.status === 403 && verifying) setError('请检查 Key 是否属于当前项目，且未过期或撤销。');
       else setError(requestErrorMessage(caught));
     } finally {
       if (operation.current === controller) {
@@ -165,51 +169,33 @@ function VideoKey({ active, csrfToken, onExpired, videoKey, setVideoKey, onKeysC
     }
   }
 
-  async function copyKey() {
-    try {
-      await navigator.clipboard.writeText(videoKey);
-      setNotice('新 Key 已复制。');
-    } catch {
-      setNotice('无法访问剪贴板，请允许剪贴板权限后重试。');
-    }
-  }
-
   return (
     <section className="panel playground-key" aria-labelledby="playground-key-heading">
       <div>
         <h2 id="playground-key-heading">业务 API Key</h2>
-        <p id="playground-key-note">{videoKey
-          ? canCopy ? '已验证新 Key。请在离开工作台前复制，以便之后查询任务。' : '已验证当前项目的业务 Key。'
-          : '使用当前项目的 Key，或为视频体验创建一个。'}</p>
       </div>
       {videoKey ? (
-        <div className="playground-key-actions">
-          {canCopy && <button type="button" className="button secondary" onClick={copyKey}>复制新 Key</button>}
+        <div className="playground-key-connected">
+          <div>
+            <p>已连接本项目的业务 Key。</p>
+            {expiresAt && <p>到期时间：{formatDate(expiresAt)}（北京时间）。请在到期前查询并下载视频。</p>}
+          </div>
           <button ref={verifiedControl} type="button" className="button secondary" disabled={working} onClick={() => {
-            setCopyAvailable(false);
-            setNotice('');
+            setIssued(null);
             setError('');
             focusNext.current = 'entry';
-            setVideoKey('');
+            onKeyChange('');
           }}>更换 Key</button>
         </div>
       ) : (
-        <form className="playground-key-actions" onSubmit={(event) => { event.preventDefault(); void connect(false); }}>
-          <input
-            ref={input} type="password" aria-labelledby="playground-key-heading" aria-describedby="playground-key-note"
-            autoComplete="off" spellCheck={false} value={draft} placeholder="vap_live_…" disabled={Boolean(activity)}
-            onChange={(event) => { createdDraft.current = false; setDraft(event.target.value); setError(''); }}
-          />
-          <button className="button primary" type="submit" disabled={!draft.trim() || Boolean(activity)}>
-            {activity === 'verify' ? '正在验证…' : '验证 Key'}
-          </button>
-          <button className="button secondary" type="button" disabled={Boolean(activity)} onClick={() => connect(true)}>
-            {activity === 'create' ? '正在创建…' : '创建体验 Key'}
-          </button>
-        </form>
+        <ExperienceKeyOptions draft={draft?.secret ?? ''} inputRef={input} activity={activity} createDisabled={Boolean(issued)}
+          existingHelp={<>连接本项目的 Key。需要长期查询视频时，可在 <a href="#api">API 接入</a> 创建长期 Key。</>}
+          temporaryHelp="到期后无法用这枚 Key 查询结果，请在到期前下载视频。"
+          onDraftChange={(secret) => { setDraft({ secret }); setError(''); }}
+          onConnect={() => void connect()} onCreate={(lifetime) => void connect(lifetime)} />
       )}
-      {error && <p className="message error playground-key-message" role="alert">{error}</p>}
-      {notice && <p className="notice playground-key-message" role="status">{notice}</p>}
+      {issued && <KeyReveal secret={issued.secret} expiresAt={issued.expiresAt} onClose={() => setIssued(null)} />}
+      {(error || connectionError) && <p className="message error" role="alert">{error || connectionError}</p>}
     </section>
   );
 }
@@ -365,6 +351,13 @@ function completedVideoMetadata({ id, task }) {
   return result;
 }
 
+function stopInvalidKeyTracking(job) {
+  let message = '';
+  if (job.id) message = '可在「视频任务」查看任务状态。查询视频结果需要创建任务时使用的有效 Key。';
+  else if (job.uncertain) message = '提交结果待确认。请先在「视频任务」核对，避免重复生成。';
+  return { ...job, continuable: false, showTaskHistory: Boolean(message), error: Boolean(message), message };
+}
+
 function CurrentVideo({ active, job, busy, onContinue, onEnd }) {
   const [jsonTaskId, setJsonTaskId] = useState(null);
   const preview = useRef(null);
@@ -414,6 +407,9 @@ function CurrentVideo({ active, job, busy, onContinue, onEnd }) {
         </dl>
       )}
       {job?.message && <p className={`message ${job.error ? 'error' : 'notice'} playground-result-message`} role={job.error ? 'alert' : 'status'}>{job.message}</p>}
+      {job?.showTaskHistory && (
+        <div className="playground-preview-actions"><a className="button secondary" href="#tasks">查看视频任务</a></div>
+      )}
       {job?.continuable && !busy && (
         <div className="playground-preview-actions row-actions">
           <button type="button" className="button primary" onClick={onContinue}>
@@ -427,6 +423,8 @@ function CurrentVideo({ active, job, busy, onContinue, onEnd }) {
 }
 
 export function Playground({ active = true, csrfToken, onExpired, videoKey, setVideoKey, onKeysChanged }) {
+  const [videoKeyExpiresAt, setVideoKeyExpiresAt] = useState(null);
+  const [keyError, setKeyError] = useState('');
   const [chosenModel, setChosenModel] = useState('');
   const [prompt, setPrompt] = useState('');
   const [media, setMedia] = useState([]);
@@ -448,6 +446,25 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const locked = busy || Boolean(job?.continuable);
 
   useEffect(() => () => operation.current?.abort(), [active]);
+
+  function changeVideoKey(secret, expiresAt = null) {
+    setVideoKey(secret);
+    setVideoKeyExpiresAt(expiresAt);
+    setKeyError('');
+  }
+
+  const disconnectInvalidKey = useCallback(() => {
+    setVideoKey('');
+    setVideoKeyExpiresAt(null);
+    setKeyError('业务 Key 已失效，请连接本项目的有效 Key。');
+    current.current = null;
+  }, [setVideoKey]);
+
+  useEffect(() => {
+    if (catalog.error?.status !== 401 || busy) return;
+    disconnectInvalidKey();
+    setJob((previous) => previous?.continuable ? stopInvalidKeyTracking(previous) : previous);
+  }, [catalog.error, busy, disconnectInvalidKey]);
 
   async function runVideo(run) {
     if (!run || operation.current || !active) return;
@@ -492,18 +509,22 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
       }
     } catch (error) {
       const definitive = error.code === 'video_submission_failed';
+      const invalidKey = !signal.aborted && error.status === 401;
       let message;
       if (signal.aborted) message = '已暂停，返回后可继续本次操作。';
-      else if (error.status === 401) message = businessError(error);
+      else if (invalidKey) disconnectInvalidKey();
       else if (run.submissionUncertain && !run.taskId) message = '提交结果待确认。核对时会沿用原请求，避免重复生成。';
       else if (run.submissionUncertain && run.taskId) message = '提交结果待确认，可查询该任务的状态。';
       else if (!definitive) message = businessError(error);
-      setJob((previous) => ({
-        id: run.taskId, task: run.lastTask,
-        status: run.lastTask?.status ?? (definitive ? 'submission_failed' : run.submissionUncertain ? 'submission_unknown' : run.taskId ? 'queued' : null),
-        step: previous?.step, message, error: !signal.aborted && Boolean(message),
-        uncertain: run.submissionUncertain, continuable: !definitive,
-      }));
+      setJob((previous) => {
+        const result = {
+          id: run.taskId, task: run.lastTask,
+          status: run.lastTask?.status ?? (definitive ? 'submission_failed' : run.submissionUncertain ? 'submission_unknown' : run.taskId ? 'queued' : null),
+          step: previous?.step, message, error: !signal.aborted && Boolean(message),
+          uncertain: run.submissionUncertain, continuable: !definitive,
+        };
+        return invalidKey ? stopInvalidKeyTracking(result) : result;
+      });
     } finally {
       operation.current = null;
       setBusy(false);
@@ -527,7 +548,8 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
 
   return (
     <ExperienceFrame mode="video" model={model?.id} onApplyExample={setPrompt} examplesDisabled={locked}>
-      <VideoKey {...{ active, csrfToken, onExpired, videoKey, setVideoKey, onKeysChanged, working: busy }} />
+      <VideoKey active={active} csrfToken={csrfToken} onExpired={onExpired} videoKey={videoKey} expiresAt={videoKeyExpiresAt}
+        onKeyChange={changeVideoKey} onKeysChanged={onKeysChanged} working={busy} connectionError={keyError} />
       <div className="playground-layout">
         <section className="panel" aria-labelledby="playground-form-heading">
           <div className="panel-head"><h2 id="playground-form-heading">生成设置</h2></div>
@@ -542,7 +564,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                   if (seconds > next.maxDuration) setDuration(String(next.maxDuration));
                   setChosenResolution(chooseResolution(next.resolutions, resolution));
                 }}>
-                  {!models.length && <option value="">{!videoKey ? '请先验证业务 Key' : '选择模型'}</option>}
+                  {!models.length && <option value="">{!videoKey ? '连接 API Key 后选择' : '选择模型'}</option>}
                   {models.map(({ id }) => <option value={id} key={id}>{modelLabels[id] ?? id}</option>)}
                 </select>
                 {videoKey && !catalog.error && !models.length && (

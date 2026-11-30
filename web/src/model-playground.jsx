@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
+import { businessKeyPattern, ExperienceKeyOptions, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { httpsImageUrl, modelApi } from './model-api.js';
 import { ExperienceFrame } from './model-experience.jsx';
 import { formatDate } from './workbench-format.jsx';
 import './model-playground.css';
-
-const keyPattern = /^vap_live_[A-Za-z0-9_-]{43}$/;
-const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/;
 
 function displayError(error) {
   if (error.status === 401 || error.status === 403) return '业务 Key 无效、已撤销或已过期。请连接本项目的有效 Key。';
@@ -37,7 +35,6 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const [inputExpiresAt, setInputExpiresAt] = useState(null);
   const [activeKey, setActiveKey] = useState(null);
   const [createdKey, setCreatedKey] = useState(null);
-  const [expiresInSeconds, setExpiresInSeconds] = useState(3600);
   const [models, setModels] = useState([]);
   const [mode, setMode] = useState('text');
   const [selectedModel, setSelectedModel] = useState('');
@@ -48,6 +45,8 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const [resultView, setResultView] = useState('preview');
   const [pending, setPending] = useState(null);
   const [error, setError] = useState('');
+  const keyInput = useRef(null);
+  const restoreKeyFocus = useRef(false);
   const operation = useRef(null);
   const retry = useRef(null);
   const advanced = useRef(null);
@@ -58,6 +57,12 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const maxPromptLength = imageMode ? 8000 : 32768;
 
   useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    if (!activeKey && restoreKeyFocus.current) {
+      restoreKeyFocus.current = false;
+      keyInput.current?.focus();
+    }
+  }, [activeKey]);
 
   async function action(kind, callback) {
     if (operation.current) return;
@@ -94,17 +99,17 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
     setInputExpiresAt(null);
   }
 
-  function connect(event) {
-    event.preventDefault();
+  function connect() {
     const key = inputKey.trim();
-    if (!keyPattern.test(key)) {
+    if (!businessKeyPattern.test(key)) {
       setError('请填写工作台生成的业务 Key。');
+      keyInput.current?.focus();
       return;
     }
     void action('connect', (signal) => connectKey(key, inputExpiresAt, signal));
   }
 
-  function createKey() {
+  function createKey(expiresInSeconds) {
     void action('create', async (signal) => {
       let created;
       try {
@@ -115,16 +120,15 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
       }
       onKeysChanged();
       signal.throwIfAborted();
-      const { secret, key } = created ?? {};
-      if (typeof secret !== 'string' || !keyPattern.test(secret)) throw new Error('Invalid created API Key');
-      const expiresAt = key?.expiresAt;
-      if (typeof expiresAt !== 'string' || !utcTimestamp.test(expiresAt) || !Number.isFinite(Date.parse(expiresAt))) {
+      const key = readTemporaryExperienceKey(created);
+      if (!key) {
         setError('暂时无法验证临时 Key 的有效期，请稍后重试。');
         return;
       }
+      const { secret, expiresAt } = key;
       setInputKey(secret);
       setInputExpiresAt(expiresAt);
-      setCreatedKey({ secret, expiresAt });
+      setCreatedKey(key);
       await connectKey(secret, expiresAt, signal);
     });
   }
@@ -172,6 +176,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   }
 
   function resetKey() {
+    restoreKeyFocus.current = true;
     setActiveKey(null);
     setInputKey('');
     setInputExpiresAt(null);
@@ -197,10 +202,19 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
       </label>
     )}>
       <div className="model-playground">
+        {!activeKey && (
+          <ExperienceKeyOptions draft={inputKey} inputRef={keyInput} activity={pending} createDisabled={Boolean(createdKey)}
+            onDraftChange={(draft) => {
+              setInputKey(draft);
+              setInputExpiresAt(null);
+            }}
+            onConnect={connect} onCreate={createKey} />
+        )}
+        {!activeKey && error && <p className="message error model-key-error" role="alert">{error}</p>}
         <section className="panel" aria-labelledby="model-input-heading">
           <div className="panel-head"><h2 id="model-input-heading">输入</h2></div>
           <div className="model-panel-body">
-            {activeKey ? (
+            {activeKey && (
               <div className="model-key-state">
                 <div className="model-key-note">
                   <span>已连接项目 API Key</span>
@@ -208,34 +222,6 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
                 </div>
                 <button className="button secondary" type="button" onClick={resetKey} disabled={Boolean(pending)}>更换 Key</button>
               </div>
-            ) : (
-              <form className="model-form model-key-state" onSubmit={connect}>
-                <label>
-                  业务 API Key
-                  <input required type="password" autoComplete="off" spellCheck={false} value={inputKey}
-                    placeholder="vap_live_…" onChange={(event) => {
-                      setInputKey(event.target.value);
-                      setInputExpiresAt(null);
-                    }} disabled={Boolean(pending)} />
-                </label>
-                <button className="button secondary" type="submit" disabled={Boolean(pending)}>
-                  {pending === 'connect' ? '正在验证…' : '连接 API Key'}
-                </button>
-                <div className="model-key-actions">
-                  <label>
-                    临时 Key 有效期
-                    <select value={expiresInSeconds} disabled={Boolean(pending || createdKey)}
-                      onChange={(event) => setExpiresInSeconds(Number(event.target.value))}>
-                      <option value={900}>15 分钟</option>
-                      <option value={3600}>1 小时（默认）</option>
-                      <option value={86400}>24 小时</option>
-                    </select>
-                  </label>
-                  <button className="button secondary" type="button" onClick={createKey} disabled={Boolean(pending || createdKey)}>
-                    {pending === 'create' ? '正在创建…' : '创建临时 Key'}
-                  </button>
-                </div>
-              </form>
             )}
             {createdKey && <KeyReveal secret={createdKey.secret} expiresAt={createdKey.expiresAt} onClose={() => setCreatedKey(null)} />}
             <form className="model-form" onSubmit={generate}>
@@ -275,7 +261,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
                 </button>
               </fieldset>
             </form>
-            {error && <p className="message error" role="alert">{error}</p>}
+            {activeKey && error && <p className="message error" role="alert">{error}</p>}
           </div>
         </section>
         <section className="panel model-result" aria-labelledby="model-answer-heading">

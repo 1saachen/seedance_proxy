@@ -1,10 +1,7 @@
 .playground-key {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
   gap: 0.75rem 1rem;
   padding: 1rem 1.2rem;
-  background: #f9fafe;
 }
 
 .playground-key h2 {
@@ -12,29 +9,22 @@
   font-size: 1.1rem;
 }
 
-.playground-key p:not(.playground-key-message),
+.playground-key-connected p,
 .playground-hint {
   color: var(--muted);
   font-size: 0.875rem;
 }
 
-.playground-key-actions {
+.playground-key-connected {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
   min-width: 0;
 }
 
-.playground-key-actions input {
-  flex: 1 1 11rem;
-  width: 11rem;
-  min-width: 0;
-}
-
-.playground-key-message {
-  grid-column: 1 / -1;
-}
+.playground-key > .secret-panel { margin: 0; }
 
 .playground-layout {
   display: grid;
@@ -247,12 +237,6 @@
 
 .playground-task-facts dd {
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 70rem) {
-  .playground-key {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 57rem) {

@@ -1,0 +1,51 @@
+.experience-key-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.experience-key-option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--paper);
+}
+
+.experience-key-option-title { color: var(--navy); font-weight: 700; }
+.experience-key-option-help { color: var(--muted); font-size: 0.875rem; }
+
+.experience-key-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+  margin-top: auto;
+}
+
+.experience-key-field {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: 0.3rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.experience-key-controls :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #b7c2da;
+  border-radius: 0.46rem;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
