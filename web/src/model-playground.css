@@ -7,7 +7,17 @@
 
 .model-playground .panel { min-width: 0; }
 .model-panel-body { padding: 0 1.2rem 1.2rem; }
-.model-panel-body > .empty { padding: 0; }
+.model-result .panel-head { align-items: center; }
+.model-result .empty {
+  display: grid;
+  min-height: 9rem;
+  place-items: center;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--fog);
+  text-align: center;
+}
 
 .model-form,
 .model-form fieldset {
@@ -32,7 +42,17 @@
   color: var(--text);
 }
 .model-form textarea { resize: vertical; }
-.model-key-state { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.model-key-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.model-key-state > span { color: var(--muted); font-size: 0.875rem; }
 .model-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .model-image { margin: 0 0 0.8rem; }
 .model-image img { display: block; width: 100%; height: auto; border-radius: 0.5rem; }

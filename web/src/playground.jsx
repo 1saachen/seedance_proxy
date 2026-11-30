@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
+import { ExperienceFrame } from './model-experience.jsx';
 import {
   createVideoRun, getVideoTask, httpsVideoUrl, listVideoModels, mediaKinds, submitVideoRun, waitForPoll,
 } from './playground-api.js';
@@ -261,32 +262,40 @@ function ReferenceFiles({ selected, setSelected, referenceLimits, mediaProblem }
   }
 
   return (
-    <div className="playground-field">
-      <label htmlFor="playground-media">参考素材 <small>可选</small></label>
-      <input id="playground-media" type="file" accept={selectableFiles} multiple disabled={!referenceLimits}
-        aria-describedby={referenceLimits ? 'playground-media-note' : undefined} onChange={addFiles} />
-      {referenceLimits && (
-        <p className="playground-hint" id="playground-media-note">
-          {Object.entries(mediaKinds).map(([kind, { label, mib }]) =>
-            `${label}最多 ${referenceLimits[kind]} 个，每个不超过 ${mib} MiB。`).join(' ')}
-        </p>
-      )}
+    <div className="playground-reference">
+      <details className="experience-advanced">
+        <summary>
+          <span>高级参数</span>
+          <small>{selected.length ? `已选 ${selected.length} 个参考文件` : '参考素材（可选）'}</small>
+        </summary>
+        <div className="playground-field">
+          <label htmlFor="playground-media">参考素材</label>
+          <input id="playground-media" type="file" accept={selectableFiles} multiple disabled={!referenceLimits}
+            aria-describedby={referenceLimits ? 'playground-media-note' : undefined} onChange={addFiles} />
+          {referenceLimits && (
+            <p className="playground-hint" id="playground-media-note">
+              {Object.entries(mediaKinds).map(([kind, { label, mib }]) =>
+                `${label}最多 ${referenceLimits[kind]} 个，每个不超过 ${mib} MiB。`).join(' ')}
+            </p>
+          )}
+          {selected.length > 0 && (
+            <ul className="playground-files">
+              {selected.map(({ id, file, kind }) => (
+                <li key={id}>
+                  <span className="playground-file-type">{mediaKinds[kind].label}</span>
+                  <span className="playground-file-name">{file.name}</span>
+                  <button type="button" className="text-danger" aria-label={`移除 ${file.name}`} onClick={() => {
+                    setSelected(selected.filter((item) => item.id !== id));
+                    setError('');
+                  }}>移除</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
       {error && <p className="message error" role="alert">{error}</p>}
       {mediaProblem && <p className="message error" role="alert">{mediaProblem}</p>}
-      {selected.length > 0 && (
-        <ul className="playground-files">
-          {selected.map(({ id, file, kind }) => (
-            <li key={id}>
-              <span className="playground-file-type">{mediaKinds[kind].label}</span>
-              <span className="playground-file-name">{file.name}</span>
-              <button type="button" className="text-danger" aria-label={`移除 ${file.name}`} onClick={() => {
-                setSelected(selected.filter((item) => item.id !== id));
-                setError('');
-              }}>移除</button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
@@ -338,8 +347,30 @@ export function VideoOutput({ url, taskId, outputFormat }) {
   );
 }
 
+function completedVideoMetadata({ id, task }) {
+  const result = { id, status: 'succeeded' };
+  if (Object.hasOwn(modelLabels, task?.model)) result.model = task.model;
+  if (['480p', '720p', '1080p', '4k'].includes(task?.resolution)) result.resolution = task.resolution;
+  if (['mp4', 'mov'].includes(task?.output_format)) result.output_format = task.output_format;
+  for (const field of ['duration', 'created_at', 'updated_at']) {
+    const value = task?.[field];
+    if (Number.isSafeInteger(value) && value > 0) result[field] = value;
+  }
+  const usage = {};
+  for (const field of ['completion_tokens', 'total_tokens']) {
+    const value = task?.usage?.[field];
+    if (Number.isSafeInteger(value) && value >= 0) usage[field] = value;
+  }
+  if (Object.keys(usage).length) result.usage = usage;
+  return result;
+}
+
 function CurrentVideo({ active, job, busy, onContinue, onEnd }) {
-  const url = job?.status === 'succeeded' ? httpsVideoUrl(job.task?.content?.video_url) : null;
+  const [jsonTaskId, setJsonTaskId] = useState(null);
+  const preview = useRef(null);
+  const completed = job?.status === 'succeeded';
+  const showJson = completed && jsonTaskId === job.id;
+  const url = completed ? httpsVideoUrl(job.task?.content?.video_url) : null;
   const inProgress = job?.step && !job.status;
   let caption = '提交任务后在此查看进度和播放生成的视频。';
   if (inProgress) caption = job.step;
@@ -349,14 +380,32 @@ function CurrentVideo({ active, job, busy, onContinue, onEnd }) {
   return (
     <section className="panel playground-result" aria-labelledby="playground-result-heading">
       <div className="panel-head">
-        <h2 id="playground-result-heading">生成预览</h2>
-        {job?.status && <Status value={job.status} />}
-      </div>
-      {url && active ? <VideoOutput key={url} url={url} taskId={job.id} outputFormat={job.task?.output_format} /> : (
-        <div className="playground-screen">
-          <span className="playground-screen-icon" aria-hidden="true">▷</span>
-          <p role="status">{caption}</p>
+        <h2 id="playground-result-heading">生成结果</h2>
+        <div className="playground-result-controls">
+          {job?.status && <Status value={job.status} />}
+          {completed && (
+            <div className="experience-result-actions" role="group" aria-label="结果视图">
+              <button type="button" aria-pressed={!showJson} onClick={() => setJsonTaskId(null)}>预览</button>
+              <button type="button" aria-pressed={showJson} onClick={() => {
+                preview.current?.querySelector('video')?.pause();
+                setJsonTaskId(job.id);
+              }}>JSON</button>
+            </div>
+          )}
         </div>
+      </div>
+      <div ref={preview} hidden={showJson}>
+        {url && active ? <VideoOutput key={url} url={url} taskId={job.id} outputFormat={job.task?.output_format} /> : (
+          <div className="playground-screen">
+            <span className="playground-screen-icon" aria-hidden="true">▷</span>
+            <p role="status">{caption}</p>
+          </div>
+        )}
+      </div>
+      {showJson && (
+        <pre className="experience-result-json playground-result-json" aria-label="视频任务 JSON" tabIndex={0}>
+          {JSON.stringify(completedVideoMetadata(job), null, 2)}
+        </pre>
       )}
       {job?.id && (
         <dl className="playground-task-facts">
@@ -477,7 +526,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   }
 
   return (
-    <div className="playground">
+    <ExperienceFrame mode="video" model={model?.id} onApplyExample={setPrompt} examplesDisabled={locked}>
       <VideoKey {...{ active, csrfToken, onExpired, videoKey, setVideoKey, onKeysChanged, working: busy }} />
       <div className="playground-layout">
         <section className="panel" aria-labelledby="playground-form-heading">
@@ -511,8 +560,6 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                 <textarea id="playground-prompt" required rows={5} maxLength={4000} value={prompt}
                   placeholder="描述画面、主体动作和镜头变化" onChange={(event) => setPrompt(event.target.value)} />
               </div>
-              <ReferenceFiles key={model?.id} selected={media} setSelected={setMedia}
-                referenceLimits={model?.referenceLimits} mediaProblem={mediaProblem} />
               <div className="playground-field-pair">
                 <div className="playground-field">
                   <label htmlFor="playground-duration">时长（秒）</label>
@@ -527,6 +574,8 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                   {resolution === '4k' && <p className="playground-hint">4K 视频使用 H.265 编码。若浏览器无法预览，可以下载后用本地播放器打开。</p>}
                 </div>
               </div>
+              <ReferenceFiles key={model?.id} selected={media} setSelected={setMedia}
+                referenceLimits={model?.referenceLimits} mediaProblem={mediaProblem} />
               <div className="playground-submit">
                 <button className="button primary" disabled={!ready} type="submit">生成视频</button>
               </div>
@@ -535,6 +584,6 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
         </section>
         <CurrentVideo active={active} job={job} busy={busy} onContinue={() => runVideo(current.current)} onEnd={endTracking} />
       </div>
-    </div>
+    </ExperienceFrame>
   );
 }

@@ -71,13 +71,6 @@
   font-weight: 650;
 }
 
-.playground-field label small {
-  margin-left: 0.3rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 400;
-}
-
 .playground-field select,
 .playground-field textarea {
   width: 100%;
@@ -115,7 +108,14 @@
 .playground-field-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 0.7rem;
+}
+
+.playground-reference {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
 }
 
 .playground-files {
@@ -172,6 +172,16 @@
   align-items: center;
 }
 
+.playground-result-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.playground-result-json { margin-inline: 1.2rem; }
+
 .playground-screen,
 .playground-result video {
   width: calc(100% - 2.4rem);
@@ -190,10 +200,7 @@
   min-height: 8.5rem;
   padding: 0.8rem;
   border: 1px solid var(--line);
-  background-color: #f5f7fc;
-  background-image: linear-gradient(90deg, transparent calc(100% - 1px), #e4eaf5 0),
-    linear-gradient(transparent calc(100% - 1px), #e4eaf5 0);
-  background-size: 33.333% 100%, 100% 33.333%;
+  background: var(--fog);
   color: var(--muted);
   text-align: center;
   font-size: 0.9rem;

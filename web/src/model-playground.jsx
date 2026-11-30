@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
 import { httpsImageUrl, modelApi } from './model-api.js';
+import { ExperienceFrame } from './model-experience.jsx';
 import './model-playground.css';
 
 const keyPattern = /^vap_live_[A-Za-z0-9_-]{43}$/;
@@ -13,14 +14,17 @@ function displayError(error) {
   return requestErrorMessage(error);
 }
 
-function Answer({ output, busy }) {
+function Answer({ output, busy, view, imageMode }) {
   if (busy) return <p className="empty" role="status">正在生成结果…</p>;
-  if (!output) return <p className="empty">生成的文本或图片会显示在这里。</p>;
+  if (!output) return <p className="empty">{imageMode ? '生成的图片会显示在这里。' : '模型的回复会显示在这里。'}</p>;
+  if (view === 'json') {
+    return <pre className="experience-result-json" tabIndex={0}><code>{JSON.stringify(output.response, null, 2)}</code></pre>;
+  }
   if (output.type === 'text') return <p className="model-answer" aria-live="polite">{output.content}</p>;
   return output.urls.map((url, index) => (
     <figure className="model-image" key={index}>
       <img src={url} alt={'生成图片 ' + (index + 1)} referrerPolicy="no-referrer" />
-      <figcaption><a href={url} target="_blank" rel="noopener noreferrer">在新窗口打开图片</a></figcaption>
+      <figcaption><a href={url} target="_blank" rel="noopener noreferrer">打开原图</a></figcaption>
     </figure>
   ));
 }
@@ -33,11 +37,14 @@ export function ModelPlayground({ onExpired }) {
   const [selectedModel, setSelectedModel] = useState('');
   const [prompt, setPrompt] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [maxTokens, setMaxTokens] = useState('');
   const [result, setResult] = useState(null);
+  const [resultView, setResultView] = useState('preview');
   const [pending, setPending] = useState(null);
   const [error, setError] = useState('');
   const operation = useRef(null);
   const retry = useRef(null);
+  const advanced = useRef(null);
 
   const eligibleModels = models.filter(({ type }) => type === mode);
   const model = eligibleModels.find(({ id }) => id === selectedModel)?.id ?? eligibleModels[0]?.id ?? '';
@@ -94,24 +101,34 @@ export function ModelPlayground({ onExpired }) {
     const reference = imageMode && imageUrl.trim() ? httpsImageUrl(imageUrl.trim()) : null;
     if (imageMode && imageUrl.trim() && !reference) {
       setError('请输入公开的 HTTPS 参考图地址。');
+      advanced.current.open = true;
       return;
     }
     action('generate', async (signal) => {
       setResult(null);
+      setResultView('preview');
       if (imageMode) {
         const body = { model, prompt: prompt.trim(), ...(reference ? { image: reference } : {}) };
         const fingerprint = JSON.stringify(body);
         if (retry.current?.fingerprint !== fingerprint) retry.current = { fingerprint, id: crypto.randomUUID() };
         const response = await modelApi.image(activeKey, body, retry.current.id, signal);
-        const urls = response.data.map((item) => httpsImageUrl(item?.url)).filter(Boolean);
-        if (!urls.length) throw new Error('No image URLs');
+        const images = response.data.flatMap((item) => {
+          const url = httpsImageUrl(item?.url);
+          return url ? [{ ...item, url }] : [];
+        });
+        if (!images.length) throw new Error('No image URLs');
         retry.current = null;
-        setResult({ type: mode, urls });
+        setResult({ type: mode, urls: images.map(({ url }) => url), response: { ...response, data: images } });
       } else {
-        const response = await modelApi.chat(activeKey, { model, messages: [{ role: 'user', content: prompt.trim() }] }, signal);
+        const body = {
+          model,
+          messages: [{ role: 'user', content: prompt.trim() }],
+          ...(maxTokens ? { max_tokens: Number(maxTokens) } : {}),
+        };
+        const response = await modelApi.chat(activeKey, body, signal);
         const content = response.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('No text content');
-        setResult({ type: mode, content });
+        setResult({ type: mode, content, response });
       }
     });
   }
@@ -126,70 +143,93 @@ export function ModelPlayground({ onExpired }) {
   }
 
   return (
-    <div className="model-playground">
-      <section className="panel" aria-labelledby="model-input-heading">
-        <div className="panel-head"><h2 id="model-input-heading">发起请求</h2></div>
-        <div className="model-panel-body">
-          {activeKey ? (
-            <>
+    <ExperienceFrame mode={mode} model={model} onApplyExample={setPrompt} examplesDisabled={Boolean(pending)} controls={(
+      <label className="experience-kind">
+        体验类型
+        <select value={mode} disabled={Boolean(pending)} onChange={(event) => {
+          setMode(event.target.value);
+          setResult(null);
+          setError('');
+        }}>
+          <option value="text">文本对话</option>
+          <option value="image">图片生成</option>
+        </select>
+      </label>
+    )}>
+      <div className="model-playground">
+        <section className="panel" aria-labelledby="model-input-heading">
+          <div className="panel-head"><h2 id="model-input-heading">输入</h2></div>
+          <div className="model-panel-body">
+            {activeKey ? (
               <div className="model-key-state">
                 <span>已连接项目 API Key</span>
-                <button className="button secondary" type="button" onClick={resetKey} disabled={!!pending}>更换 Key</button>
+                <button className="button secondary" type="button" onClick={resetKey} disabled={Boolean(pending)}>更换 Key</button>
               </div>
-              <form className="model-form" onSubmit={generate}>
-                <fieldset disabled={!!pending}>
-                  <label>
-                    能力
-                    <select value={mode} onChange={(event) => {
-                      setMode(event.target.value);
-                      setResult(null);
-                      setError('');
-                    }}>
-                      <option value="text">文本对话</option>
-                      <option value="image">图片生成</option>
-                    </select>
-                  </label>
-                  <label>
-                    模型
-                    <select value={model} onChange={(event) => setSelectedModel(event.target.value)} disabled={!model}>
-                      {eligibleModels.map(({ id }) => <option key={id}>{id}</option>)}
-                    </select>
-                  </label>
-                  {!model && <p className="message" role="status">项目暂时没有这类可用模型。</p>}
-                  <label>
-                    提示词
-                    <textarea required rows={5} maxLength={maxPromptLength} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-                  </label>
-                  {imageMode && (
+            ) : (
+              <form className="model-form model-key-state" onSubmit={connect}>
+                <label>
+                  业务 API Key
+                  <input required type="password" autoComplete="off" spellCheck={false} value={inputKey}
+                    placeholder="vap_live_…" onChange={(event) => setInputKey(event.target.value)} disabled={Boolean(pending)} />
+                </label>
+                <button className="button secondary" type="submit" disabled={Boolean(pending)}>
+                  {pending === 'connect' ? '正在验证…' : '连接 API Key'}
+                </button>
+              </form>
+            )}
+            <form className="model-form" onSubmit={generate}>
+              <fieldset disabled={Boolean(pending)}>
+                <label>
+                  模型
+                  <select value={model} onChange={(event) => setSelectedModel(event.target.value)} disabled={!model}>
+                    {!model && <option value="">{activeKey ? '项目暂无可用模型' : '连接 API Key 后选择'}</option>}
+                    {eligibleModels.map(({ id }) => <option key={id}>{id}</option>)}
+                  </select>
+                </label>
+                {activeKey && !model && <p className="message" role="status">项目暂时没有这类可用模型。</p>}
+                <label>
+                  提示词
+                  <textarea required rows={5} maxLength={maxPromptLength} value={prompt}
+                    placeholder={imageMode ? '描述要生成的画面' : '输入要向模型提问的内容'}
+                    onChange={(event) => setPrompt(event.target.value)} />
+                </label>
+                <details className="experience-advanced" key={mode} ref={advanced}
+                  onInvalid={(event) => { event.currentTarget.open = true; }}>
+                  <summary>高级参数{(imageMode ? imageUrl : maxTokens) ? '（已设置）' : ''}</summary>
+                  {imageMode ? (
                     <label>
                       参考图地址（选填）
                       <input type="url" pattern="https://.+" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://" />
                     </label>
+                  ) : (
+                    <label>
+                      输出 Token 上限（选填）
+                      <input type="number" min={1} max={65536} value={maxTokens}
+                        placeholder="模型默认值" onChange={(event) => setMaxTokens(event.target.value)} />
+                    </label>
                   )}
-                  <button className="button primary" type="submit" disabled={!model || !prompt.trim()}>
-                    {pending === 'generate' ? '正在生成…' : imageMode ? '生成图片' : '生成文本'}
-                  </button>
-                </fieldset>
-              </form>
-            </>
-          ) : (
-            <form className="model-form" onSubmit={connect}>
-              <label>
-                业务 API Key
-                <input required type="password" autoComplete="off" value={inputKey} onChange={(event) => setInputKey(event.target.value)} disabled={!!pending} />
-              </label>
-              <button className="button primary" type="submit" disabled={!!pending}>
-                {pending === 'connect' ? '正在验证…' : '连接 API Key'}
-              </button>
+                </details>
+                <button className="button primary" type="submit" disabled={!model || !prompt.trim()}>
+                  {pending === 'generate' ? '正在生成…' : imageMode ? '生成图片' : '生成文本'}
+                </button>
+              </fieldset>
             </form>
-          )}
-          {error && <p className="message error" role="alert">{error}</p>}
-        </div>
-      </section>
-      <section className="panel" aria-labelledby="model-answer-heading">
-        <div className="panel-head"><h2 id="model-answer-heading">结果</h2></div>
-        <div className="model-panel-body"><Answer output={result} busy={pending === 'generate'} /></div>
-      </section>
-    </div>
+            {error && <p className="message error" role="alert">{error}</p>}
+          </div>
+        </section>
+        <section className="panel model-result" aria-labelledby="model-answer-heading">
+          <div className="panel-head">
+            <h2 id="model-answer-heading">结果</h2>
+            {result && (
+              <div className="experience-result-actions" role="group" aria-label="结果视图">
+                <button type="button" aria-pressed={resultView === 'preview'} onClick={() => setResultView('preview')}>预览</button>
+                <button type="button" aria-pressed={resultView === 'json'} onClick={() => setResultView('json')}>JSON</button>
+              </div>
+            )}
+          </div>
+          <div className="model-panel-body"><Answer output={result} busy={pending === 'generate'} view={resultView} imageMode={imageMode} /></div>
+        </section>
+      </div>
+    </ExperienceFrame>
   );
 }
