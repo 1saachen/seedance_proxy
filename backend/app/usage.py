@@ -4,20 +4,40 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .accounts import CustomerPrincipal, require_customer
+from .accounts import CustomerPrincipal, business_key_now, require_customer
 from .customer_demo import customer_read_scope
+from .key_limits import general_request_cutoff
 from .model_access import visible_video_history
 
 
 router = APIRouter(prefix="/api/customer", tags=["Customer usage"])
 SHANGHAI = timezone(timedelta(hours=8))
-CHARGES = """
+VIDEO_CALLS = """
+    SELECT task.id, task.model, 'video' AS modality, task.status, task.output_tokens AS outputTokens,
+        task.created_at AS createdAt, task.settled_at AS settledAt,
+        CAST(strftime('%s', task.created_at) AS INTEGER) AS created_epoch,
+        charge.status AS billing_status, charge.pending_reason, charge.resolution,
+        charge.contains_video_input, charge.price_id, charge.terms_id,
+        charge.unit_price_micros_per_million, charge.payable_bps, charge.list_amount_micros, charge.amount_micros,
+        NULL AS promptTokens, NULL AS cachedPromptTokens, NULL AS inputImages, NULL AS generatedImages,
+        charge.model AS charge_model
     FROM video_tasks AS task LEFT JOIN video_charges AS charge
         ON charge.task_id = task.id AND charge.project_id = task.project_id AND charge.key_id = task.key_id
+    WHERE task.project_id = :project_id
+        AND datetime(task.created_at) >= datetime(:start, 'unixepoch')
+        AND datetime(task.created_at) < datetime(:end, 'unixepoch')
 """
-CREATED_SCOPE = """
-    WHERE task.project_id = ?
-        AND datetime(task.created_at) >= datetime(?) AND datetime(task.created_at) < datetime(?)
+GENERAL_CALLS = """
+    SELECT call.id, call.model, call.modality,
+        CASE WHEN call.status = 'in_progress' AND call.created_at <= :cutoff THEN 'uncertain' ELSE call.status END,
+        call.completion_tokens, strftime('%Y-%m-%dT%H:%M:%SZ', call.created_at, 'unixepoch'),
+        strftime('%Y-%m-%dT%H:%M:%SZ', call.settled_at, 'unixepoch'), call.created_at,
+        charge.status, charge.pending_reason, NULL, NULL, NULL, charge.terms_id,
+        NULL, charge.payable_bps, charge.list_amount_micros, charge.amount_micros,
+        call.prompt_tokens, call.cached_prompt_tokens, call.input_images, call.generated_images, charge.model
+    FROM general_model_calls AS call LEFT JOIN general_model_charges AS charge
+        ON charge.request_id = call.id AND charge.project_id = call.project_id AND charge.key_id = call.key_id
+    WHERE call.project_id = :project_id AND call.created_at >= :start AND call.created_at < :end
 """
 
 
@@ -31,50 +51,67 @@ def _yuan(micros: int | None) -> str | None:
 
 def _usage_item(row: sqlite3.Row) -> dict:
     item = {field: row[field] for field in ("id", "model", "status", "outputTokens", "createdAt", "settledAt")}
+    modality = row["modality"]
+    if modality != "video":
+        item.update({field: row[field] for field in (
+            "modality", "promptTokens", "cachedPromptTokens", "inputImages", "generatedImages",
+        )})
     if row["billing_status"] is None:
         return {**item, "billing": None}
-    return {**item, "billing": {
+    billing = {
         "status": row["billing_status"],
         "pendingReason": row["pending_reason"],
-        "resolution": row["resolution"],
-        "containsVideoInput": bool(row["contains_video_input"]) if row["contains_video_input"] is not None else None,
-        "priceVersion": row["price_id"],
         "termsVersion": row["terms_id"],
-        "unitPrice": _yuan(row["unit_price_micros_per_million"]),
         "payableBps": row["payable_bps"],
         "listAmount": _yuan(row["list_amount_micros"]),
         "amount": _yuan(row["amount_micros"]),
-    }}
+    }
+    if modality == "video":
+        contains_video = row["contains_video_input"]
+        billing.update(
+            resolution=row["resolution"], containsVideoInput=bool(contains_video) if contains_video is not None else None,
+            priceVersion=row["price_id"], unitPrice=_yuan(row["unit_price_micros_per_million"]),
+        )
+    return {**item, "billing": billing}
 
 
-def _created_scope(project_id: str, start: date, end: date) -> tuple[str, str, str]:
-    return (
-        project_id,
-        datetime.combine(start, time.min, SHANGHAI).isoformat(),
-        datetime.combine(end, time.min, SHANGHAI).isoformat(),
-    )
+def _created_scope(project_id: str, start: date, end: date) -> dict[str, str | int]:
+    return {
+        "project_id": project_id,
+        "start": int(datetime.combine(start, time.min, SHANGHAI).timestamp()),
+        "end": int(datetime.combine(end, time.min, SHANGHAI).timestamp()),
+        "cutoff": general_request_cutoff(business_key_now()),
+    }
 
 
-def _spend_trend(connection: sqlite3.Connection, project_id: str, today: date) -> dict:
+def _calls_query(include_general: bool) -> str:
+    calls = VIDEO_CALLS + (" UNION ALL " + GENERAL_CALLS if include_general else "")
+    return f"WITH calls AS ({calls}) "
+
+
+def _spend_trend(connection: sqlite3.Connection, query: str, project_id: str, today: date) -> dict:
     first_day = today - timedelta(days=6)
     days = {
         (first_day + timedelta(days=offset)).isoformat(): {"pricedCalls": 0, "pendingCalls": 0, "models": {}}
         for offset in range(7)
     }
     charges = connection.execute(
-        """SELECT date(task.created_at, '+08:00') AS usage_day, charge.model, charge.status, charge.amount_micros """
-        + CHARGES + CREATED_SCOPE + " AND charge.status IN ('priced', 'pending')",
+        query + """
+            SELECT date(created_epoch, 'unixepoch', '+08:00') AS usage_day,
+                charge_model, modality, billing_status, amount_micros
+            FROM calls WHERE billing_status IN ('priced', 'pending')
+        """,
         _created_scope(project_id, first_day, today + timedelta(days=1)),
     )
     for charge in charges:
         day = days[charge["usage_day"]]
-        if charge["status"] == "pending":
+        if charge["billing_status"] == "pending":
             day["pendingCalls"] += 1
             continue
         day["pricedCalls"] += 1
-        model = charge["model"]
+        key = (charge["charge_model"], charge["modality"])
         costs = day["models"]
-        costs[model] = costs.get(model, 0) + charge["amount_micros"]
+        costs[key] = costs.get(key, 0) + charge["amount_micros"]
 
     # SQLite's integer SUM can overflow when individually valid charges are added together.
     # Accumulate microunits as Python integers, and format only for the response.
@@ -85,19 +122,25 @@ def _spend_trend(connection: sqlite3.Connection, project_id: str, today: date) -
         amount_micros = sum(costs.values()) if costs else None
         if amount_micros is not None:
             total_micros = (total_micros or 0) + amount_micros
+        models = []
+        for (model, modality), amount in sorted(costs.items()):
+            bucket = {"model": model, "amount": _yuan(amount)}
+            if modality != "video":
+                bucket["modality"] = modality
+            models.append(bucket)
         trend.append({
             "date": day,
             "amount": _yuan(amount_micros),
             "pricedCalls": counts["pricedCalls"],
             "pendingCalls": counts["pendingCalls"],
-            "models": [{"model": model, "amount": _yuan(costs[model])} for model in sorted(costs)],
+            "models": models,
         })
     return {"totalAmount": _yuan(total_micros), "days": trend}
 
 
 def project_usage(
     connection: sqlite3.Connection, project_id: str, *, today: date, month: str | None, day: str | None = None,
-    page: int, page_size: int, include_trend: bool = False, include_pending_count: bool = False,
+    page: int, page_size: int, include_trend: bool = False, include_pending_count: bool = False, include_general: bool = True,
 ) -> dict:
     if day is not None:
         try:
@@ -115,26 +158,30 @@ def project_usage(
         start = date(year, calendar_month, 1)
         end = date(year + (calendar_month == 12), calendar_month % 12 + 1, 1)
     scope = _created_scope(project_id, start, end)
+    query = _calls_query(include_general)
     totals = connection.execute(
-        """SELECT COUNT(*) AS calls,
-            COUNT(CASE WHEN task.status = 'succeeded' THEN 1 END) AS successful,
-            SUM(CASE WHEN task.status = 'succeeded' THEN task.output_tokens END) AS outputTokens,
-            COUNT(CASE WHEN charge.status = 'priced' THEN 1 END) AS pricedCalls,
-            COUNT(CASE WHEN charge.status = 'pending' THEN 1 END) AS pendingCalls """ + CHARGES + CREATED_SCOPE,
+        query + """
+            SELECT COUNT(*) AS calls,
+                COUNT(CASE WHEN status = 'succeeded' THEN 1 END) AS successful,
+                SUM(CASE WHEN status = 'succeeded' THEN outputTokens END) AS outputTokens,
+                COUNT(CASE WHEN billing_status = 'priced' THEN 1 END) AS pricedCalls,
+                COUNT(CASE WHEN billing_status = 'pending' THEN 1 END) AS pendingCalls,
+                COUNT(CASE WHEN modality != 'video' THEN 1 END) AS generalCalls,
+                SUM(CASE WHEN status = 'succeeded' THEN promptTokens END) AS promptTokens,
+                SUM(CASE WHEN status = 'succeeded' THEN generatedImages END) AS generatedImages
+            FROM calls
+        """,
         scope,
     ).fetchone()
     records = connection.execute(
-        """SELECT task.id, task.model, task.status, task.output_tokens AS outputTokens,
-            task.created_at AS createdAt, task.settled_at AS settledAt,
-            charge.status AS billing_status, charge.pending_reason, charge.resolution,
-            charge.contains_video_input, charge.price_id, charge.terms_id,
-            charge.unit_price_micros_per_million, charge.payable_bps, charge.list_amount_micros,
-            charge.amount_micros """ + CHARGES + CREATED_SCOPE
-            + " ORDER BY datetime(task.created_at) DESC, task.id DESC LIMIT ? OFFSET ?",
-        (*scope, page_size, (page - 1) * page_size),
+        query + "SELECT * FROM calls ORDER BY created_epoch DESC, id DESC LIMIT :limit OFFSET :offset",
+        {**scope, "limit": page_size, "offset": (page - 1) * page_size},
     ).fetchall()
-    trend = {"spendTrend": _spend_trend(connection, project_id, today)} if include_trend else {}
+    trend = {"spendTrend": _spend_trend(connection, query, project_id, today)} if include_trend else {}
     summary = dict(totals)
+    if not summary.pop("generalCalls"):
+        summary.pop("promptTokens")
+        summary.pop("generatedImages")
     if not include_pending_count:
         summary.pop("pendingCalls")
     return {
@@ -164,5 +211,6 @@ def customer_usage(
         history = project_usage(
             connection, project_id, today=snapshot_date or datetime.now(SHANGHAI).date(),
             month=month, day=day, page=page, page_size=page_size, include_trend=include_trend,
+            include_general=snapshot_date is None,
         )
     return visible_video_history(request, customer.project_id, history)

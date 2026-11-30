@@ -9,8 +9,9 @@ import httpx
 
 from . import (
     accounts, admin_auth, admin_operations, asset_liveness, asset_presets, assets, billing, customer_billing,
-    customer_tasks, developer_docs, general_model_prices, general_models, key_limits, model_access, model_api,
-    provider_costs, statements, upload_registration, uploads, usage, usage_report, video_callbacks, video_task_management,
+    customer_tasks, developer_docs, general_billing, general_model_prices, general_models, key_limits, model_access,
+    model_api, provider_costs, statements, upload_registration, uploads, usage, usage_report, video_callbacks,
+    video_task_management,
 )
 from .config import Settings
 from .db import Database
@@ -42,14 +43,27 @@ def _reconcile_video_charges(database: Database) -> None:
         logger.error("Video charge reconciliation pass failed")
 
 
+def _reconcile_general_charges(database: Database, after_rowid: int = 0) -> int:
+    try:
+        with database.connect() as connection:
+            next_rowid, count = general_billing.reconcile_batch(connection, after_rowid=after_rowid)
+            return next_rowid if count else 0
+    except Exception:
+        logger.error("Text and image charge reconciliation pass failed")
+        return 0
+
+
 async def poll_videos(app: FastAPI, seconds: int) -> None:
+    database = app.state.db
+    general_cursor = 0
     while True:
         await asyncio.sleep(seconds)
         try:
             await model_api.poll_unfinished(app)
         except Exception:
             logger.error("Video polling pass failed")
-        await asyncio.to_thread(_reconcile_video_charges, app.state.db)
+        await asyncio.to_thread(_reconcile_video_charges, database)
+        general_cursor = await asyncio.to_thread(_reconcile_general_charges, database, general_cursor)
 
 
 def create_app(
@@ -78,11 +92,13 @@ def create_app(
             video_callbacks.initialize(connection)
             billing.initialize(connection)
             general_model_prices.initialize(connection)
+            general_billing.initialize(connection)
             statements.initialize(connection)
             provider_costs.initialize(connection)
             uploads.initialize(connection)
             upload_registration.initialize(connection)
         await asyncio.to_thread(_reconcile_video_charges, database)
+        await asyncio.to_thread(_reconcile_general_charges, database)
         async with httpx.AsyncClient(
             base_url=ARK_ORIGIN,
             transport=ark_transport,

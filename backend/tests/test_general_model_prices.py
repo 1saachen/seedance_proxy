@@ -9,6 +9,7 @@ def test_general_price_schema_preserves_existing_usage_and_video_prices(tmp_path
         accounts.initialize(connection)
         model_api.initialize(connection)
         general_models.initialize(connection)
+        connection.commit()
         billing.initialize(connection)
         connection.execute("INSERT INTO projects VALUES ('project_fixture', '2026-11-01T00:00:00Z')")
         connection.execute("""

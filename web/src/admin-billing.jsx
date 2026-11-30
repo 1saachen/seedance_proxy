@@ -3,13 +3,14 @@ import { adminApi } from './admin-api.js';
 import {
   beijingMonth, beijingTime, DataTable, Dialog, LoadState, Message, MonthField, Pager, useAdminMutation, useAdminQuery, yuan,
 } from './admin-ui.jsx';
+import { BillingPricing, BillingUsage, billingModelKinds } from './billing-lines.jsx';
 import { formatDate, formatNumber, Status } from './workbench-format.jsx';
 
 const pendingReasons = {
   missing_usage: '缺少实际用量',
   missing_pricing_dimensions: '缺少计价条件',
   missing_price: '缺少适用价目',
-  missing_settlement: '缺少任务结束时间',
+  missing_settlement: '缺少结算时间',
 };
 
 function billingStatus(billing) {
@@ -35,25 +36,26 @@ export function Usage({ projectId, onExpired }) {
   return (
     <>
       <div className="admin-toolbar">
-        <div><h3>用量核查</h3><p>按任务创建时间统计，北京时间。</p></div>
+        <div><h3>用量核查</h3><p>按调用创建时间统计（北京时间）。</p></div>
         <MonthField label="用量月份" month={month} onChange={(next) => { setMonth(next); setPage(1); }} />
       </div>
       <LoadState resource={resource}>{({ items, summary, page, pageSize }) => (
         <>
           <Metrics items={[
-            ['提交任务', formatNumber(summary.calls)],
-            ['成功任务', formatNumber(summary.successful)],
+            ['调用次数', formatNumber(summary.calls)],
+            ['成功调用', formatNumber(summary.successful)],
             ['输出 Token', formatNumber(summary.outputTokens)],
+            ['生成图片', formatNumber(summary.generatedImages)],
             ['已计价', formatNumber(summary.pricedCalls)],
             ['待计价', formatNumber(summary.pendingCalls)],
           ]} />
-          <DataTable label="项目用量明细" headings={['任务 ID / 模型', '创建时间', '状态', '输出 Token', '计价状态', '折后金额']}
-            empty="本月暂无任务记录。">
+          <DataTable label="项目用量明细" headings={['调用 ID / 模型', '创建时间', '状态', '用量', '计价状态', '折后金额']}
+            empty="本月暂无调用记录。">
             {items.map((item) => (
               <tr key={item.id}>
-                <td><code>{item.id}</code><small>{item.model}</small></td>
+                <td><code>{item.id}</code><small>{billingModelKinds[item.modality ?? item.kind ?? 'video']} · {item.model}</small></td>
                 <td>{formatDate(item.createdAt)}</td><td><Status value={item.status} /></td>
-                <td>{formatNumber(item.outputTokens)}</td>
+                <td><BillingUsage item={item} modality={item.modality ?? item.kind} /></td>
                 <td className={item.billing?.status === 'pending' ? 'admin-attention' : undefined}>
                   {billingStatus(item.billing)}
                 </td>
@@ -126,7 +128,7 @@ export function Statements({ project, onExpired, csrfToken }) {
   return (
     <>
       <div className="admin-toolbar">
-        <div><h3>月账单</h3><p>按任务结算月份归集，北京时间。</p></div>
+        <div><h3>月账单</h3><p>按调用结算时间归入账期（北京时间）。</p></div>
         <MonthField label="账期" month={month} onChange={(next) => { setMonth(next); setPage(1); setNotice(''); }} />
       </div>
       <Message notice={notice} />
@@ -151,14 +153,19 @@ export function Statements({ project, onExpired, csrfToken }) {
               ['迟到补计', formatNumber(summary.lateCalls)],
               ['待计价', formatNumber(summary.pendingCalls)],
             ]} />
-            <DataTable label="月账单明细" headings={['任务 ID / 模型', '来源账期', '结算时间', '输出 Token', '折后金额']}
+            <DataTable label="月账单明细" headings={['调用 ID / 模型', '来源账期', '结算时间', '用量', '单价明细', '折后金额']}
               empty="本账期暂无已计价明细。">
               {items.map((item) => (
-                <tr key={item.taskId}>
-                  <td><code>{item.taskId}</code><small>{item.model}</small></td>
+                <tr key={(item.modality ?? 'video') + ':' + item.taskId}>
+                  <td><code>{item.taskId}</code><small>{billingModelKinds[item.modality ?? 'video']} · {item.model}</small></td>
                   <td>{item.sourceMonth}{item.kind === 'late_usage' && <small>迟到补计</small>}</td>
-                  <td>{formatDate(item.settledAt)}</td><td>{formatNumber(item.outputTokens)}</td>
-                  <td className="admin-amount">{yuan(item.amount)}</td>
+                  <td>{formatDate(item.settledAt)}</td><td><BillingUsage item={item} /></td>
+                  <td><BillingPricing item={item} /></td>
+                  <td className="admin-amount">
+                    {yuan(item.amount)}
+                    {item.listAmount != null && <small>折前 {yuan(item.listAmount)}</small>}
+                    {item.payableBps != null && <small>应付 {item.payableBps / 100}%</small>}
+                  </td>
                 </tr>
               ))}
             </DataTable>

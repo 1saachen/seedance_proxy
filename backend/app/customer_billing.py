@@ -1,4 +1,5 @@
 import csv
+import json
 from datetime import datetime
 from io import StringIO
 from typing import Annotated
@@ -20,6 +21,7 @@ CSV_ITEM_FIELDS = (
     "taskId", "model", "sourceMonth", "kind", "settledAt", "outputTokens", "priceVersion",
     "termsVersion", "unitPrice", "payableBps", "listAmount", "amount",
 )
+CSV_MODEL_FIELDS = ("modality", "promptTokens", "cachedPromptTokens", "inputImages", "generatedImages", "components")
 
 
 def _http_error(error: statements.StatementError) -> HTTPException:
@@ -88,9 +90,15 @@ def export_statement(statement_id: str, request: Request, customer: Customer) ->
     body = StringIO(newline="")
     body.write("\ufeff")
     writer = csv.writer(body)
-    writer.writerow(("statementId", "month", *CSV_ITEM_FIELDS))
+    fields = CSV_ITEM_FIELDS
+    if any("modality" in item for item in statement["items"]):
+        fields = (*fields, *CSV_MODEL_FIELDS)
+    writer.writerow(("statementId", "month", *fields))
     for item in statement["items"]:
-        values = (statement["id"], statement["month"], *(item[field] for field in CSV_ITEM_FIELDS))
+        row = {"modality": "video", **item}
+        if "components" in row:
+            row["components"] = json.dumps(row["components"], ensure_ascii=False, separators=(",", ":"))
+        values = (statement["id"], statement["month"], *(row.get(field) for field in fields))
         writer.writerow(_csv_cell(value) for value in values)
     filename = f"richi-proxy-billing-{statement['month']}.csv"
     return Response(body.getvalue(), media_type="text/csv; charset=utf-8", headers={

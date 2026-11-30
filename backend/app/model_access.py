@@ -36,9 +36,15 @@ def visible_video_history(request: Request, project_id: str, history: dict) -> d
         if has_seedance_access(connection, project_id):
             return history
     for item in history["items"]:
-        item["model"] = HISTORICAL_MODEL_LABEL
+        if item.get("modality", "video") == "video":
+            item["model"] = HISTORICAL_MODEL_LABEL
     if "spendTrend" in history:
         for day in history["spendTrend"]["days"]:
-            if day["models"]:
-                day["models"] = [{"model": HISTORICAL_MODEL_LABEL, "amount": day["amount"]}]
+            videos = [model for model in day["models"] if model.get("modality", "video") == "video"]
+            if videos:
+                visible = [model for model in day["models"] if model.get("modality", "video") != "video"]
+                # Spend buckets are exact decimal strings with six fractional digits.
+                micros = sum(int(model["amount"].replace(".", "")) for model in videos)
+                yuan, fraction = divmod(micros, 1_000_000)
+                day["models"] = [*visible, {"model": HISTORICAL_MODEL_LABEL, "amount": f"{yuan}.{fraction:06d}"}]
     return history

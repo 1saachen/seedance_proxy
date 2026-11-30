@@ -48,9 +48,15 @@ REPORT_ROWS = """
             strftime('%Y-%m-%dT%H:%M:%SZ', call.settled_at, 'unixepoch'),
             call.prompt_tokens, call.cached_prompt_tokens, call.completion_tokens, call.total_tokens,
             call.input_images, call.generated_images, call.image_sizes_json,
-            CASE WHEN call.status = 'succeeded' THEN 'unbilled' ELSE NULL END,
-            NULL, NULL, NULL
+            COALESCE(charge.status, CASE WHEN call.status = 'succeeded' AND NOT COALESCE((
+                SELECT terms.enabled FROM project_billing_terms AS terms
+                WHERE terms.project_id = call.project_id AND terms.effective_at <= call.created_at
+                ORDER BY terms.effective_at DESC LIMIT 1
+            ), 0) THEN 'unbilled' END),
+            charge.pending_reason, charge.list_amount_micros, charge.amount_micros
         FROM general_model_calls AS call
+        LEFT JOIN general_model_charges AS charge
+            ON charge.request_id = call.id AND charge.project_id = call.project_id AND charge.key_id = call.key_id
         WHERE call.project_id = ? AND call.created_at >= ? AND call.created_at < ?
     ), report_rows AS (
         SELECT calls.*, key.name AS keyName, key.prefix AS keyPrefix,

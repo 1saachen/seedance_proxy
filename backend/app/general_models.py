@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import logging
 import posixpath
 import re
 import sqlite3
@@ -22,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from . import key_limits
+from . import general_billing, key_limits
 from .accounts import (
     BusinessPrincipal, CurrentCustomer, authenticate_business_key, business_bearer, require_business_key,
 )
@@ -54,6 +55,7 @@ Principal = Annotated[BusinessPrincipal, Depends(require_business_key)]
 IdempotencyHeader = Annotated[str | None, Header(alias="Idempotency-Key")]
 ModelType = Literal["text", "image"]
 OutputFormat = Literal["png", "jpeg"]
+logger = logging.getLogger(__name__)
 
 
 def _error(status: int, code: str, message: str) -> HTTPException:
@@ -316,12 +318,13 @@ def _finish(
     provider_request_id: str | None = None, image_sizes: tuple[str, ...] | None = None,
 ) -> None:
     with database.connect() as connection:
-        connection.execute("""
+        settled = connection.execute("""
             UPDATE general_model_calls SET status = ?, error_status = ?, error_code = ?, error_message = ?,
                 prompt_tokens = ?, completion_tokens = ?, total_tokens = ?, generated_images = ?,
                 cached_result_json = ?, cached_result_expires_at = ?,
                 provider_request_id = ?, cached_prompt_tokens = ?, input_images = ?, image_sizes_json = ?, settled_at = ?
             WHERE id = ? AND status IN ('in_progress', 'uncertain')
+            RETURNING *
         """, (
             status, error.status_code if error else None, error.detail["code"] if error else None,
             error.detail["message"] if error else None, usage.prompt_tokens, usage.completion_tokens,
@@ -331,7 +334,16 @@ def _finish(
             provider_request_id, usage.cached_prompt_tokens, usage.input_images,
             json.dumps(image_sizes, separators=(",", ":")) if image_sizes is not None else None,
             int(time.time()) if status == "succeeded" else None, request_id,
-        ))
+        )).fetchone()
+        if status == "succeeded" and settled is not None:
+            connection.execute("SAVEPOINT record_model_charge")
+            try:
+                general_billing.record_call(connection, settled)
+            except Exception:
+                connection.execute("ROLLBACK TO record_model_charge")
+                logger.error("Text or image charge recording failed")
+            finally:
+                connection.execute("RELEASE record_model_charge")
 
 
 def _mark_abandoned(database: Database, request_id: str, provider_request_id: str | None) -> None:
@@ -718,8 +730,10 @@ async def generate_image(
         retain_result = idempotency_key is not None
         sizes = tuple(item["size"] for item in body["data"] if "size" in item)
         image_sizes = sizes if len(sizes) == len(body["data"]) and reported.get("generated_images", len(sizes)) == len(sizes) else None
+        # A request without references has exactly zero input images.
+        metered = {"input_images": 0, **reported} if payload.image is None else reported
         await run_in_threadpool(
-            _finish, database, request_id, status="succeeded", usage=_usage_fields(reported),
+            _finish, database, request_id, status="succeeded", usage=_usage_fields(metered),
             cache=body if retain_result else None, cache_created_at=created if retain_result else None,
             image_sizes=image_sizes,
         )

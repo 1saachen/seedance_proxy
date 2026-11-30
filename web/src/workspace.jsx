@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { customerApi, requestErrorMessage } from './api.js';
+import { BillingPricing, BillingUsage, billingModelKinds } from './billing-lines.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { ModelPlayground } from './model-playground.jsx';
 import { SpendTrend } from './spend-trend.jsx';
@@ -104,7 +105,7 @@ function UsageSummary({ summary }) {
         <dd>{formatNumber(summary.calls)}</dd>
       </div>
       <div>
-        <dt>成功任务</dt>
+        <dt>成功调用</dt>
         <dd>{formatNumber(summary.successful)}</dd>
       </div>
       <div>
@@ -135,7 +136,7 @@ function Overview({ customer, keys, month, onExpired }) {
         <div className="panel-head">
           <div>
             <h2 id="spend-heading">近 7 日折后费用</h2>
-            <p>按北京时间的任务创建日期归集，包含当日。</p>
+            <p>按北京时间的调用创建日期归集，包含当日。</p>
           </div>
         </div>
         <LoadState state={usage}>{({ spendTrend }) => <SpendTrend trend={spendTrend} />}</LoadState>
@@ -433,18 +434,18 @@ function MonthlyStatement({ month, active, onExpired }) {
             <dd>¥{summary.payableAmount}</dd>
           </div>
           <div>
-            <dt>本期计价任务</dt>
+            <dt>本期计价调用</dt>
             <dd>{formatNumber(summary.usageCalls)}</dd>
           </div>
           {summary.lateCalls > 0 && (
             <div>
-              <dt>补计任务</dt>
+              <dt>补计调用</dt>
               <dd>{formatNumber(summary.lateCalls)}</dd>
             </div>
           )}
           {summary.pendingCalls > 0 && (
             <div>
-              <dt>{confirmed ? '确认时待计价' : '待计价任务'}</dt>
+              <dt>{confirmed ? '确认时待计价' : '待计价调用'}</dt>
               <dd>{formatNumber(summary.pendingCalls)}</dd>
             </div>
           )}
@@ -481,29 +482,29 @@ function StatementLines({ data: { items, pagination }, onPage }) {
           <table>
             <thead>
               <tr>
-                <th scope="col">任务 ID / 模型</th>
+                <th scope="col">调用 ID / 模型</th>
                 <th scope="col">折后（元）</th>
                 <th scope="col">来源账期 / 结束时间</th>
-                <th scope="col">输出 Token</th>
-                <th scope="col">单价（元／百万 Token）</th>
+                <th scope="col">用量</th>
+                <th scope="col">单价明细</th>
                 <th scope="col">折前（元）</th>
                 <th scope="col">应付比例</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
-                <tr key={item.taskId}>
+                <tr key={(item.modality ?? 'video') + ':' + item.taskId}>
                   <th scope="row">
                     <code>{item.taskId}</code>
-                    <small className="statement-line-note">{item.model}</small>
+                    <small className="statement-line-note">{billingModelKinds[item.modality ?? 'video']} · {item.model}</small>
                   </th>
                   <td>{item.amount ?? '—'}</td>
                   <td>
                     {item.sourceMonth}{item.kind === 'late_usage' && ' · 补计'}
                     <small className="statement-line-note">{formatDate(item.settledAt)}</small>
                   </td>
-                  <td>{formatNumber(item.outputTokens)}</td>
-                  <td>{item.unitPrice ?? '—'}</td>
+                  <td><BillingUsage item={item} /></td>
+                  <td><BillingPricing item={item} /></td>
                   <td>{item.listAmount ?? '—'}</td>
                   <td>{item.payableBps == null ? '—' : `${item.payableBps / 100}%`}</td>
                 </tr>
@@ -526,8 +527,6 @@ function StatementLines({ data: { items, pagination }, onPage }) {
     </>
   );
 }
-
-const reportKinds = { video: '视频', text: '文本', image: '图片' };
 
 function reportDates(day) {
   if (day) return { from: day, to: day };
@@ -574,7 +573,7 @@ function UsageReportResults({ data, onPage }) {
                 <tr key={item.kind + ':' + item.id}>
                   <th scope="row">
                     {item.model}
-                    <small>{reportKinds[item.kind]} · <code>{item.id}</code></small>
+                    <small>{billingModelKinds[item.kind]} · <code>{item.id}</code></small>
                   </th>
                   <td>
                     {item.keyName ?? '—'}
@@ -758,7 +757,7 @@ function Billing({ month, setMonth, maxMonth, day, showUsage, onClearDay, onExpi
       </nav>
       <section className="billing-view" aria-labelledby="billing-statement-link" hidden={showUsage}>
         <div className="panel-head billing-view-head">
-          <p>按任务结束时间归入账期（北京时间）。</p>
+          <p>按调用结算时间归入账期（北京时间）。</p>
           <BillingPeriodSelect month={month} maxMonth={maxMonth} onChange={setMonth} />
         </div>
         <MonthlyStatement key={month} month={month} active={!showUsage} onExpired={onExpired} />

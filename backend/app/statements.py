@@ -1,3 +1,4 @@
+import json
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -14,18 +15,41 @@ SQLITE_DATETIME = "%Y-%m-%d %H:%M:%S"
 MONTH = re.compile(r"2[0-9]{3}-(0[1-9]|1[0-2])")
 MICROS_PER_FEN = 10_000
 
-LIVE_SCOPE = """
+LIVE_VIDEO_ROWS = """
+    SELECT charge.task_id, charge.key_id, charge.model,
+        strftime('%Y-%m', charge.settled_at, '+8 hours') AS source_month,
+        CASE WHEN datetime(charge.settled_at) < ? THEN 'late_usage' ELSE 'usage' END AS kind,
+        datetime(charge.settled_at) AS settled_at, charge.output_tokens, charge.price_id, charge.terms_id,
+        charge.unit_price_micros_per_million, charge.payable_bps, charge.list_amount_micros, charge.amount_micros,
+        charge.status, 'video' AS modality, NULL AS prompt_tokens, NULL AS cached_prompt_tokens,
+        NULL AS input_images, NULL AS generated_images, NULL AS components_json
     FROM video_charges AS charge
     WHERE charge.project_id = ? AND charge.status IN ('priced', 'pending')
         AND datetime(charge.settled_at) >= ? AND datetime(charge.settled_at) < ?
         AND NOT EXISTS (SELECT 1 FROM billing_statement_lines AS line WHERE line.task_id = charge.task_id)
 """
-LIVE_LINES = """
-    SELECT charge.task_id, charge.key_id, charge.model,
-        strftime('%Y-%m', charge.settled_at, '+8 hours') AS source_month,
-        CASE WHEN datetime(charge.settled_at) < ? THEN 'late_usage' ELSE 'usage' END AS kind,
-        datetime(charge.settled_at) AS settled_at, charge.output_tokens, charge.price_id, charge.terms_id,
-        charge.unit_price_micros_per_million, charge.payable_bps, charge.list_amount_micros, charge.amount_micros
+LIVE_MODEL_ROWS = """
+    SELECT charge.request_id AS task_id, charge.key_id, charge.model,
+        strftime('%Y-%m', charge.settled_at, 'unixepoch', '+8 hours') AS source_month,
+        CASE WHEN charge.settled_at < CAST(strftime('%s', ?) AS INTEGER) THEN 'late_usage' ELSE 'usage' END AS kind,
+        datetime(charge.settled_at, 'unixepoch') AS settled_at, charge.output_tokens, NULL AS price_id, charge.terms_id,
+        NULL AS unit_price_micros_per_million, charge.payable_bps, charge.list_amount_micros, charge.amount_micros,
+        charge.status, charge.modality, charge.prompt_tokens, charge.cached_prompt_tokens,
+        charge.input_images, charge.generated_images, charge.components_json
+    FROM general_model_charges AS charge
+    WHERE charge.project_id = ? AND charge.status IN ('priced', 'pending')
+        AND charge.settled_at >= CAST(strftime('%s', ?) AS INTEGER)
+        AND charge.settled_at < CAST(strftime('%s', ?) AS INTEGER)
+        AND NOT EXISTS (SELECT 1 FROM billing_statement_model_lines AS line WHERE line.request_id = charge.request_id)
+"""
+VIDEO_LINE_FIELDS = """
+    task_id, key_id, model, source_month, kind, settled_at, output_tokens, price_id, terms_id,
+    unit_price_micros_per_million, payable_bps, list_amount_micros, amount_micros
+"""
+MODEL_LINE_FIELDS = """
+    key_id, model, source_month, kind, settled_at, output_tokens, terms_id, payable_bps,
+    list_amount_micros, amount_micros, modality, prompt_tokens, cached_prompt_tokens,
+    input_images, generated_images, components_json
 """
 
 
@@ -78,6 +102,28 @@ def initialize(connection: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS billing_statement_lines_in_order
             ON billing_statement_lines(statement_id, settled_at, task_id);
+        CREATE TABLE IF NOT EXISTS billing_statement_model_lines (
+            statement_id TEXT NOT NULL REFERENCES billing_statements(id),
+            request_id TEXT NOT NULL UNIQUE,
+            key_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            source_month TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('usage', 'late_usage')),
+            settled_at TEXT NOT NULL,
+            output_tokens INTEGER CHECK (output_tokens >= 0),
+            terms_id INTEGER NOT NULL,
+            payable_bps INTEGER NOT NULL CHECK (payable_bps BETWEEN 0 AND 10000),
+            list_amount_micros INTEGER NOT NULL CHECK (list_amount_micros >= 0),
+            amount_micros INTEGER NOT NULL CHECK (amount_micros >= 0),
+            modality TEXT NOT NULL CHECK (modality IN ('text', 'image')),
+            prompt_tokens INTEGER CHECK (prompt_tokens >= 0),
+            cached_prompt_tokens INTEGER CHECK (cached_prompt_tokens >= 0),
+            input_images INTEGER CHECK (input_images >= 0),
+            generated_images INTEGER CHECK (generated_images >= 0),
+            components_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS billing_statement_model_lines_in_order
+            ON billing_statement_model_lines(statement_id, settled_at, request_id);
         CREATE INDEX IF NOT EXISTS video_charges_statement_scope
             ON video_charges(project_id, datetime(settled_at), task_id)
             WHERE status IN ('priced', 'pending');
@@ -142,22 +188,32 @@ def _oldest_routed_month(connection: sqlite3.Connection, project_id: str, month_
     return previous
 
 
-def _scope(connection: sqlite3.Connection, project_id: str, month_start: date) -> tuple[str, str, str]:
+def _has_table(connection: sqlite3.Connection, table: str) -> bool:
+    # Deployment may also read older, immutable customer demo snapshots.
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,),
+    ).fetchone() is not None
+
+
+def _live_query(connection: sqlite3.Connection, project_id: str, month_start: date) -> tuple[str, tuple[str, ...]]:
     oldest = _oldest_routed_month(connection, project_id, month_start)
-    return (project_id, _utc_boundary(oldest), _utc_boundary(_next_month(month_start)))
+    bounds = (_utc_boundary(month_start), project_id, _utc_boundary(oldest), _utc_boundary(_next_month(month_start)))
+    if _has_table(connection, "general_model_charges") and _has_table(connection, "billing_statement_model_lines"):
+        return LIVE_VIDEO_ROWS + " UNION ALL " + LIVE_MODEL_ROWS, (*bounds, *bounds)
+    return LIVE_VIDEO_ROWS, bounds
 
 
-def _live_totals(connection: sqlite3.Connection, month_start: date, scope: tuple[str, str, str]) -> _Totals:
+def _live_totals(connection: sqlite3.Connection, live_query: str, bindings: tuple[str, ...]) -> _Totals:
     usage_calls = late_calls = pending_calls = list_amount = amount = 0
-    rows = connection.execute("""
-        SELECT charge.status, charge.list_amount_micros, charge.amount_micros,
-            datetime(charge.settled_at) < ? AS late
-    """ + LIVE_SCOPE, (_utc_boundary(month_start), *scope))
+    rows = connection.execute(
+        "SELECT status, kind, list_amount_micros, amount_micros FROM (" + live_query + ")",
+        bindings,
+    )
     for row in rows:
         if row["status"] == "pending":
             pending_calls += 1
             continue
-        if row["late"]:
+        if row["kind"] == "late_usage":
             late_calls += 1
         else:
             usage_calls += 1
@@ -176,13 +232,20 @@ def _money(value: int | None, decimals: int = 6) -> str | None:
 
 
 def _item(row: sqlite3.Row) -> dict:
-    return {
+    item = {
         "taskId": row["task_id"], "model": row["model"], "sourceMonth": row["source_month"],
         "kind": row["kind"], "settledAt": row["settled_at"], "outputTokens": row["output_tokens"],
         "priceVersion": row["price_id"], "termsVersion": row["terms_id"],
         "unitPrice": _money(row["unit_price_micros_per_million"]), "payableBps": row["payable_bps"],
         "listAmount": _money(row["list_amount_micros"]), "amount": _money(row["amount_micros"]),
     }
+    if row["modality"] != "video":
+        item.update(
+            modality=row["modality"], promptTokens=row["prompt_tokens"], cachedPromptTokens=row["cached_prompt_tokens"],
+            inputImages=row["input_images"], generatedImages=row["generated_images"],
+            components=json.loads(row["components_json"]),
+        )
+    return item
 
 
 def _payload(
@@ -206,10 +269,25 @@ def _payload(
 
 
 def _frozen_payload(connection: sqlite3.Connection, statement: sqlite3.Row, page: int, page_size: int) -> dict:
-    rows = connection.execute("""
-        SELECT * FROM billing_statement_lines WHERE statement_id = ?
-        ORDER BY settled_at, task_id LIMIT ? OFFSET ?
-    """, (statement["id"], page_size, (page - 1) * page_size)).fetchall()
+    query = f"""
+        SELECT {VIDEO_LINE_FIELDS}, 'video' AS modality, NULL AS prompt_tokens, NULL AS cached_prompt_tokens,
+            NULL AS input_images, NULL AS generated_images, NULL AS components_json
+        FROM billing_statement_lines WHERE statement_id = ?
+    """
+    bindings = (statement["id"],)
+    if _has_table(connection, "billing_statement_model_lines"):
+        query += """
+            UNION ALL
+            SELECT request_id AS task_id, key_id, model, source_month, kind, settled_at, output_tokens, NULL AS price_id,
+                terms_id, NULL AS unit_price_micros_per_million, payable_bps, list_amount_micros, amount_micros,
+                modality, prompt_tokens, cached_prompt_tokens, input_images, generated_images, components_json
+            FROM billing_statement_model_lines WHERE statement_id = ?
+        """
+        bindings = (*bindings, statement["id"])
+    rows = connection.execute(
+        query + " ORDER BY settled_at, task_id, modality LIMIT ? OFFSET ?",
+        (*bindings, page_size, (page - 1) * page_size),
+    ).fetchall()
     totals = _Totals(
         statement["usage_calls"], statement["late_calls"], statement["pending_calls"],
         statement["list_amount_micros"], statement["amount_micros"], statement["payable_fen"],
@@ -249,11 +327,11 @@ def month_statement(
         if existing is not None:
             return existing
 
-        scope = _scope(connection, project_id, month_start)
-        totals = _live_totals(connection, month_start, scope)
+        live_query, bindings = _live_query(connection, project_id, month_start)
+        totals = _live_totals(connection, live_query, bindings)
         rows = connection.execute(
-            LIVE_LINES + LIVE_SCOPE + " AND charge.status = 'priced' ORDER BY settled_at, task_id LIMIT ? OFFSET ?",
-            (_utc_boundary(month_start), *scope, page_size, (page - 1) * page_size),
+            "SELECT * FROM (" + live_query + ") WHERE status = 'priced' ORDER BY settled_at, task_id, modality LIMIT ? OFFSET ?",
+            (*bindings, page_size, (page - 1) * page_size),
         ).fetchall()
     return _payload(month, totals, rows, page=page, page_size=page_size)
 
@@ -290,8 +368,8 @@ def confirm_statement(
     if existing is not None:
         return _frozen_payload(connection, existing, 1, 50)
 
-    scope = _scope(connection, project_id, month_start)
-    totals = _live_totals(connection, month_start, scope)
+    live_query, bindings = _live_query(connection, project_id, month_start)
+    totals = _live_totals(connection, live_query, bindings)
     if max(totals.list_amount_micros, totals.amount_micros) > SQLITE_MAX_INTEGER:
         raise StatementError("statement_amount_overflow", "账单金额超过系统支持范围")
     statement_id = f"stmt_{uuid4().hex}"
@@ -305,14 +383,15 @@ def confirm_statement(
         totals.usage_calls, totals.late_calls, totals.pending_calls,
         totals.list_amount_micros, totals.amount_micros, totals.payable_fen,
     )).fetchone()
-    connection.execute("""
-        INSERT INTO billing_statement_lines (
-            statement_id, task_id, key_id, model, source_month, kind, settled_at, output_tokens, price_id, terms_id,
-            unit_price_micros_per_million, payable_bps, list_amount_micros, amount_micros
-        ) SELECT ?, lines.* FROM (
-    """ + LIVE_LINES + LIVE_SCOPE + " AND charge.status = 'priced') AS lines", (
-        statement_id, _utc_boundary(month_start), *scope,
-    ))
+    connection.execute(f"""
+        INSERT INTO billing_statement_lines (statement_id, {VIDEO_LINE_FIELDS})
+        SELECT ?, {VIDEO_LINE_FIELDS} FROM ({live_query}) WHERE status = 'priced' AND modality = 'video'
+    """, (statement_id, *bindings))
+    if _has_table(connection, "billing_statement_model_lines"):
+        connection.execute(f"""
+            INSERT INTO billing_statement_model_lines (statement_id, request_id, {MODEL_LINE_FIELDS})
+            SELECT ?, task_id, {MODEL_LINE_FIELDS} FROM ({live_query}) WHERE status = 'priced' AND modality IN ('text', 'image')
+        """, (statement_id, *bindings))
     return _frozen_payload(connection, statement, 1, 50)
 
 

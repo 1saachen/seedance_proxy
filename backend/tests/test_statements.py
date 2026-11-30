@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import billing, statements
+from app import billing, general_billing, general_model_prices, statements
 from app.accounts import SESSION_COOKIE
 from app.config import Settings
 from app.main import create_app
@@ -24,6 +24,10 @@ from app.model_access import HISTORICAL_MODEL_LABEL, set_seedance_access
 
 MODEL = "doubao-seedance-2.5"
 UPSTREAM_MODEL = "doubao-seedance-2-5-260628"
+TEXT_MODEL = "doubao-seed-2.1-lite"
+TEXT_UPSTREAM = "doubao-seed-2-1-lite-260915"
+IMAGE_MODEL = "doubao-seedream-5.0-pro"
+IMAGE_UPSTREAM = "doubao-seedream-5-0-pro-260628"
 CREATED_AT = "2024-12-01 00:00:00"
 JANUARY = "2025-01"
 FEBRUARY = "2025-02"
@@ -95,6 +99,39 @@ def _charge(
         RETURNING *
     """, (task_id, customer.project_id, customer.key_id, model, UPSTREAM_MODEL, micros, created_at, settled_at)).fetchone()
     billing.record_task(connection, row)
+
+
+def _model_call(
+    connection: sqlite3.Connection, customer: Customer, request_id: str, *,
+    modality: str, settled_at: str,
+) -> None:
+    model, upstream, usage = (
+        (TEXT_MODEL, TEXT_UPSTREAM, (2000, 500, 1000, None, None, None))
+        if modality == "text" else (IMAGE_MODEL, IMAGE_UPSTREAM, (None, None, None, 2, 1, '["1024x1024"]'))
+    )
+    created_epoch = int(datetime.fromisoformat(CREATED_AT).replace(tzinfo=UTC).timestamp())
+    settled_epoch = int(datetime.fromisoformat(settled_at).replace(tzinfo=UTC).timestamp())
+    row = connection.execute("""
+        INSERT INTO general_model_calls (
+            id, project_id, key_id, modality, model, upstream_model, status, created_at, settled_at,
+            prompt_tokens, cached_prompt_tokens, completion_tokens, input_images, generated_images, image_sizes_json
+        ) VALUES (?, ?, ?, ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
+    """, (request_id, customer.project_id, customer.key_id, modality, model, upstream, created_epoch, settled_epoch, *usage)).fetchone()
+    general_billing.record_call(connection, row)
+
+
+def _model_prices(connection: sqlite3.Connection, modality: str) -> None:
+    if modality == "text":
+        upstream = TEXT_UPSTREAM
+        rates = {"input_tokens": 4_000_000, "cached_input_tokens": 1_000_000, "output_tokens": 8_000_000}
+    else:
+        upstream = IMAGE_UPSTREAM
+        rates = {"additional_input_image": 200_000, "output_image_up_to_2_61m": 300_000}
+    for meter, price in rates.items():
+        general_model_prices.add_price(
+            connection, kind=modality, upstream_model=upstream, meter=meter,
+            effective_at=0, unit_price_micros=price, source="Synthetic mixed-statement price",
+        )
 
 
 def _preview(client: TestClient, customer: Customer, month: str, **extra: int) -> dict:
@@ -291,6 +328,119 @@ def test_concurrent_confirmation_creates_one_statement_and_one_snapshot(tmp_path
             assert connection.execute("SELECT COUNT(*) FROM billing_statements").fetchone()[0] == 1
             assert connection.execute("SELECT payable_fen FROM billing_statements").fetchone()[0] == 1
             assert connection.execute("SELECT COUNT(*) FROM billing_statement_lines").fetchone()[0] == 1
+
+
+def test_mixed_month_paginates_freezes_and_exports_all_three_modalities(tmp_path: Path) -> None:
+    with _client(tmp_path / "mixed.sqlite") as client:
+        alice, bob = _customer(client), _customer(client, "bob")
+        with client.app.state.db.connect() as connection:
+            _price_customer(connection, alice)
+            _price_customer(connection, bob)
+            _model_prices(connection, "text")
+            _model_prices(connection, "image")
+            _model_call(connection, alice, "chat_previous", modality="text", settled_at="2024-12-31 15:59:59")
+            _model_call(connection, alice, "chat_first", modality="text", settled_at="2024-12-31 16:00:00")
+            _charge(connection, alice, "vid_middle", micros=5000, settled_at="2025-01-15 00:00:00")
+            _model_call(connection, alice, "img_last", modality="image", settled_at="2025-01-31 15:59:59")
+            _model_call(connection, alice, "img_next", modality="image", settled_at="2025-01-31 16:00:00")
+            _model_call(connection, bob, "chat_other", modality="text", settled_at="2025-01-15 00:00:00")
+        assert [row["taskId"] for row in _preview(client, alice, "2024-12")["items"]] == ["chat_previous"]
+        assert [row["taskId"] for row in _preview(client, alice, FEBRUARY)["items"]] == ["img_next"]
+        preview = _preview(client, alice, JANUARY, pageSize=2)
+        next_page = _preview(client, alice, JANUARY, page=2, pageSize=2)
+        assert preview["summary"] == {
+            "usageCalls": 3, "lateCalls": 0, "pendingCalls": 0,
+            "listAmount": "0.519500", "amount": "0.519500", "payableAmount": "0.52",
+        }
+        assert preview["pagination"]["total"] == next_page["pagination"]["total"] == 3
+        text, video, image = [*preview["items"], *next_page["items"]]
+        assert (text["taskId"], video["taskId"], image["taskId"]) == ("chat_first", "vid_middle", "img_last")
+        assert (text["modality"], text["promptTokens"], text["cachedPromptTokens"], text["outputTokens"]) == (
+            "text", 2000, 500, 1000,
+        )
+        assert {part["meter"]: part["quantity"] for part in text["components"]} == {
+            "input_tokens": 1500, "cached_input_tokens": 500, "output_tokens": 1000,
+        }
+        assert (image["modality"], image["inputImages"], image["generatedImages"]) == ("image", 2, 1)
+        assert {part["meter"]: part["quantity"] for part in image["components"]} == {
+            "additional_input_image": 1, "output_image_up_to_2_61m": 1,
+        }
+        assert [row["taskId"] for row in _preview(client, bob, JANUARY)["items"]] == ["chat_other"]
+
+        frozen = _confirm(client, alice, JANUARY)
+        assert frozen["items"] == [text, video, image]
+        detail = f"{BILLING}/{frozen['id']}"
+        export = f"{detail}/export.csv"
+        before_csv = client.get(export, headers=alice.session).content
+        assert before_csv.startswith(b"\xef\xbb\xbf")
+        rows = list(csv.DictReader(io.StringIO(before_csv.decode("utf-8-sig"))))
+        assert [row["modality"] for row in rows] == ["text", "video", "image"]
+        assert (rows[0]["cachedPromptTokens"], rows[2]["generatedImages"]) == ("500", "1")
+        assert json.loads(rows[0]["components"]) == text["components"]
+        assert json.loads(rows[2]["components"]) == image["components"]
+        for path in (detail, export):
+            _error(client.get(path, headers=bob.session), 404, "statement_not_found")
+        with client.app.state.db.connect() as connection:
+            connection.execute("UPDATE general_model_charges SET amount_micros = 1 WHERE request_id = 'chat_first'")
+            statements.initialize(connection)
+            statements.initialize(connection)
+        assert _confirm(client, alice, JANUARY) == frozen
+        assert client.get(export, headers=alice.session).content == before_csv
+        with client.app.state.db.connect() as connection:
+            set_seedance_access(connection, alice.project_id, False)
+        assert [row["model"] for row in _preview(client, alice, JANUARY)["items"]] == [
+            TEXT_MODEL, HISTORICAL_MODEL_LABEL, IMAGE_MODEL,
+        ]
+        masked_csv = client.get(export, headers=alice.session).content
+        assert [row["model"] for row in csv.DictReader(io.StringIO(masked_csv.decode("utf-8-sig")))] == [
+            TEXT_MODEL, HISTORICAL_MODEL_LABEL, IMAGE_MODEL,
+        ]
+
+
+def test_pending_general_charge_routes_to_next_open_month(tmp_path: Path) -> None:
+    with _client(tmp_path / "mixed-late.sqlite") as client:
+        owner = _customer(client)
+        with client.app.state.db.connect() as connection:
+            _price_customer(connection, owner)
+            _model_call(connection, owner, "chat_pending", modality="text", settled_at="2025-01-31 15:59:59")
+        preview = _preview(client, owner, JANUARY)
+        assert preview["summary"]["pendingCalls"] == 1 and preview["items"] == []
+        january = _confirm(client, owner, JANUARY)
+        february = _confirm(client, owner, FEBRUARY)
+        with client.app.state.db.connect() as connection:
+            _model_prices(connection, "text")
+            general_billing.reconcile_batch(connection)
+            general_billing.reconcile_batch(connection)
+        assert _preview(client, owner, JANUARY) == january
+        assert _preview(client, owner, FEBRUARY) == february
+        march = _preview(client, owner, MARCH)
+        assert march["summary"] == {
+            "usageCalls": 0, "lateCalls": 1, "pendingCalls": 0,
+            "listAmount": "0.014500", "amount": "0.014500", "payableAmount": "0.01",
+        }
+        late, = march["items"]
+        assert (late["taskId"], late["kind"], late["sourceMonth"]) == ("chat_pending", "late_usage", JANUARY)
+        assert _confirm(client, owner, MARCH)["items"] == [late]
+        assert _preview(client, owner, APRIL)["items"] == []
+
+
+def test_legacy_video_statement_survives_idempotent_model_line_migration(tmp_path: Path) -> None:
+    with _client(tmp_path / "legacy-bill.sqlite") as client:
+        owner = _customer(client)
+        with client.app.state.db.connect() as connection:
+            connection.execute("DROP TABLE billing_statement_model_lines")
+            _price_customer(connection, owner)
+            _charge(connection, owner, "vid_legacy", micros=5500, settled_at="2025-01-15 00:00:00")
+        legacy = _confirm(client, owner, JANUARY)
+        export = f"{BILLING}/{legacy['id']}/export.csv"
+        legacy_csv = client.get(export, headers=owner.session).content
+        assert b",modality" not in legacy_csv
+
+        with client.app.state.db.connect() as connection:
+            statements.initialize(connection)
+            statements.initialize(connection)
+        assert _confirm(client, owner, JANUARY) == legacy
+        assert client.get(export, headers=owner.session).content == legacy_csv
 
 
 def test_operator_cli_replays_frozen_result_and_rejects_current_month(tmp_path: Path) -> None:

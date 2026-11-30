@@ -9,7 +9,7 @@ import re
 import sqlite3
 import sys
 
-from . import billing, cost_reconciliation, provider_costs, statements
+from . import billing, cost_reconciliation, general_billing, provider_costs, statements
 from .config import Settings
 from .db import Database
 
@@ -119,6 +119,16 @@ def _provider_command(database: Database, args: argparse.Namespace) -> dict:
         return report
 
 
+def _reconcile_charges(database: Database, reconcile_batch) -> int:
+    after = processed = 0
+    while True:
+        with database.connect() as connection:
+            after, batch_size = reconcile_batch(connection, after_rowid=after)
+        if not batch_size:
+            return processed
+        processed += batch_size
+
+
 def _run(args: argparse.Namespace) -> dict:
     path = args.database if args.database is not None else Settings().database_path
     if not path.is_file():
@@ -127,14 +137,10 @@ def _run(args: argparse.Namespace) -> dict:
     if args.action in {"import-provider-bill", "provider-cost-report"}:
         return _provider_command(database, args)
     if args.action == "reconcile":
-        after = processed = 0
-        while True:
-            with database.connect() as connection:
-                connection.execute("BEGIN IMMEDIATE")
-                after, batch_size = billing.reconcile_batch(connection, after_rowid=after)
-            if not batch_size:
-                return {"processedTasks": processed}
-            processed += batch_size
+        return {
+            "processedTasks": _reconcile_charges(database, billing.reconcile_batch),
+            "processedModelCalls": _reconcile_charges(database, general_billing.reconcile_batch),
+        }
 
     with database.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")

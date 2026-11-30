@@ -1,0 +1,31 @@
+.billing-line-usage {
+  display: grid;
+  gap: 0.18rem;
+  margin: 0;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.billing-line-usage > div {
+  display: flex;
+  gap: 0.8rem;
+  justify-content: space-between;
+}
+.billing-line-usage dt,
+.billing-line-pricing small {
+  color: var(--muted);
+}
+.billing-line-usage dd { margin: 0; }
+.billing-line-pricing summary {
+  color: var(--blue);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.billing-line-pricing ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.billing-line-pricing small { display: block; }

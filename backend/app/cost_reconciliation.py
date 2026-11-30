@@ -1,12 +1,11 @@
 from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
-import json
-import re
 import sqlite3
 
 from . import provider_costs
 from .billing import MAX_TOKENS
+from .general_billing import SMALL_IMAGE_PIXELS, MEDIUM_IMAGE_PIXELS, image_output_pixels
 from .general_models import IMAGE_MODELS, TEXT_MODELS
 from .model_api import SEEDANCE_MODELS
 from .statements import BEIJING, _money
@@ -41,7 +40,6 @@ IMAGE_EXTRA_DIMENSIONS = {
     },
     "doubao-seedream-5-0-pro-260628": {"image_additional_input_count", "image_output_count_gt_2_61m"},
 }
-IMAGE_SIZE = re.compile(r"([1-9][0-9]{0,5})x([1-9][0-9]{0,5})", re.ASCII)
 
 
 def _amount_text(value: Decimal | None) -> str | None:
@@ -305,28 +303,6 @@ def _known_count(value: object) -> int | None:
     return value if type(value) is int and 0 <= value <= MAX_TOKENS else None
 
 
-def _image_pixels(size_data: str | None, generated: int | None) -> list[int] | None:
-    if size_data is None or generated is None:
-        return None
-    try:
-        sizes = json.loads(size_data)
-    except (TypeError, ValueError, RecursionError):
-        return None
-    if not isinstance(sizes, list) or len(sizes) != generated:
-        return None
-    pixels = []
-    for size in sizes:
-        match = IMAGE_SIZE.fullmatch(size) if isinstance(size, str) else None
-        if match is None:
-            return None
-        width, height = map(int, match.groups())
-        count = width * height
-        if count > 8_300_000:
-            return None
-        pixels.append(count)
-    return pixels
-
-
 def _general_counts(row: sqlite3.Row) -> dict[str, int | None]:
     if row["modality"] == "text":
         prompt = _known_count(row["prompt_tokens"])
@@ -343,17 +319,17 @@ def _general_counts(row: sqlite3.Row) -> dict[str, int | None]:
 
     inputs = _known_count(row["input_images"])
     generated = _known_count(row["generated_images"])
-    pixels = _image_pixels(row["image_sizes_json"], generated)
+    pixels = image_output_pixels(row["image_sizes_json"], generated)
     return {
         "image_input_count": inputs,
         "image_additional_input_count": max(0, inputs - 1) if inputs is not None else None,
         "image_output_count": generated,
-        "image_output_count_le_2_61m": sum(size <= 2_610_000 for size in pixels) if pixels is not None else None,
-        "image_output_count_2_61m_to_4_63m": sum(2_610_000 < size <= 4_630_000 for size in pixels)
+        "image_output_count_le_2_61m": sum(size <= SMALL_IMAGE_PIXELS for size in pixels) if pixels is not None else None,
+        "image_output_count_2_61m_to_4_63m": sum(SMALL_IMAGE_PIXELS < size <= MEDIUM_IMAGE_PIXELS for size in pixels)
         if pixels is not None else None,
-        "image_output_count_4_63m_to_8_30m": sum(4_630_000 < size <= 8_300_000 for size in pixels)
+        "image_output_count_4_63m_to_8_30m": sum(size > MEDIUM_IMAGE_PIXELS for size in pixels)
         if pixels is not None else None,
-        "image_output_count_gt_2_61m": sum(size > 2_610_000 for size in pixels) if pixels is not None else None,
+        "image_output_count_gt_2_61m": sum(size > SMALL_IMAGE_PIXELS for size in pixels) if pixels is not None else None,
     }
 
 

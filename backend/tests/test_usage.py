@@ -2,10 +2,11 @@ from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
+from app import billing, general_billing, general_model_prices
 from app.accounts import SESSION_COOKIE
 from app.config import Settings
 from app.main import create_app
-from app.model_access import set_seedance_access
+from app.model_access import HISTORICAL_MODEL_LABEL, set_seedance_access
 
 
 def _app(path):
@@ -163,3 +164,78 @@ def test_spend_trend_crosses_beijing_month_and_is_independent_of_details(tmp_pat
         mismatch = client.get("/api/customer/usage?day=2026-12-01&month=2026-11", headers=_session(first))
         assert mismatch.status_code == 422 and mismatch.json()["detail"]["code"] == "usage_day_month_mismatch"
         assert client.get("/api/customer/usage?day=2026-02-30", headers=_session(first)).status_code == 422
+
+
+def test_mixed_usage_preserves_public_models_and_only_redacts_video_spend(tmp_path, monkeypatch):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 3, 16, 1, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("app.usage.datetime", FrozenDateTime)
+    app = _app(tmp_path / "mixed-usage.sqlite")
+    with TestClient(app) as client:
+        first = _owner(client, "mixed@example.test")
+        with app.state.db.connect() as connection:
+            set_seedance_access(connection, first[0], False)
+            _priced_task(connection, first, "vid_one", "2026-11-30 16:00:00", "priced", 5_000_000_000_000_000_000)
+            _priced_task(
+                connection, first, "vid_two", "2026-11-30 16:00:01", "priced", 4_999_999_999_999_999_999,
+                model="doubao-seedance-2.0",
+            )
+            start = int(datetime(2026, 11, 30, 16, tzinfo=timezone.utc).timestamp())
+            terms = billing.add_project_terms(connection, project_id=first[0], effective_at=start, enabled=True, payable_bps=10_000)
+            for kind, model, meter, rate in (
+                ("text", "doubao-seed-2-1-lite-260915", "output_tokens", 1_000_000),
+                ("image", "doubao-seedream-5-5-261028", "output_image_up_to_2_61m", 100_000),
+            ):
+                general_model_prices.add_price(
+                    connection, kind=kind, upstream_model=model, meter=meter,
+                    effective_at=start, unit_price_micros=rate, source="Fixture",
+                )
+            connection.executemany("""
+                INSERT INTO general_model_calls (
+                    id, project_id, key_id, modality, model, upstream_model, status, created_at, settled_at,
+                    prompt_tokens, completion_tokens, input_images, generated_images, image_sizes_json
+                ) VALUES (?, ?, ?, ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                ("chat_previous", *first[:2], "text", "doubao-seed-2.1-lite", "doubao-seed-2-1-lite-260915",
+                 start - 1, start, 0, 74, None, None, None),
+                ("chat_current", *first[:2], "text", "doubao-seed-2.1-lite", "doubao-seed-2-1-lite-260915",
+                 start, start + 1, 0, 1, None, None, None),
+                ("img_current", *first[:2], "image", "doubao-seedream-5.5", "doubao-seedream-5-5-261028",
+                 start + 1, start + 2, None, None, 0, 1, '["1024x1024"]'),
+                ("chat_pending", *first[:2], "text", "doubao-seed-2.1-lite", "doubao-seed-2-1-lite-260915",
+                 start + 2, start + 3, 3, None, None, None, None),
+            ])
+            assert general_billing.reconcile_batch(connection)[1] == 4
+        client.cookies.clear()
+
+        response = client.get(
+            "/api/customer/usage", params={"day": "2026-12-01", "includeTrend": "true"}, headers=_session(first),
+        )
+        assert response.status_code == 200
+        usage = response.json()
+        assert usage["summary"] == {
+            "calls": 5, "successful": 5, "outputTokens": 2001, "pricedCalls": 4, "promptTokens": 3, "generatedImages": 1,
+        }
+        items = {item["id"]: item for item in usage["items"]}
+        assert set(items) == {"vid_one", "vid_two", "chat_current", "chat_pending", "img_current"}
+        assert items["vid_one"]["model"] == items["vid_two"]["model"] == HISTORICAL_MODEL_LABEL
+        assert items["chat_current"]["model"] == "doubao-seed-2.1-lite"
+        assert items["img_current"]["generatedImages"] == 1
+        assert items["img_current"]["billing"] == {
+            "status": "priced", "pendingReason": None, "termsVersion": terms, "payableBps": 10_000,
+            "listAmount": "0.100000", "amount": "0.100000",
+        }
+        assert items["chat_pending"]["billing"]["status"] == "pending"
+        trend = usage["spendTrend"]
+        assert trend["totalAmount"] == "10000000000000.100000"
+        assert trend["days"][3] == {
+            "date": "2026-12-01", "amount": "10000000000000.100000", "pricedCalls": 4, "pendingCalls": 1,
+            "models": [
+                {"model": "doubao-seed-2.1-lite", "amount": "0.000001", "modality": "text"},
+                {"model": "doubao-seedream-5.5", "amount": "0.100000", "modality": "image"},
+                {"model": HISTORICAL_MODEL_LABEL, "amount": "9999999999999.999999"},
+            ],
+        }

@@ -216,11 +216,13 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 
 成功的 Seedance 视频任务按任务 ID 归集一次，使用方舟查询响应的 `usage.completion_tokens`、实际输出分辨率（480p、720p、1080p、4K）、提交时的确切方舟模型版本以及是否含 `video_url` 输入。方舟按实际输出分辨率和视频输入区分每百万 Token 单价，返回的 `completion_tokens` 已反映适用的最低用量。 [方舟模型价格](https://docs.volcengine.com/docs/ark/model-pricing?lang=zh&redirect=1) · [方舟任务查询](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh)
 
-项目默认未计费。按任务创建时间（UTC）匹配已生效的客户价目和项目计费条款，价目由运营录入。已开通项目的成功任务缺少真实用量、计价条件、适用价目或任务结束时间时进入待计价。项目折扣以应付比例的基点表达，`8000` 表示按原价的 80% 支付（8 折）。折前和折后金额各自四舍五入到整数微元，响应以人民币元六位小数的字符串返回。
+成功的文本和图片调用按本站请求 ID 各归集一次。文本按每百万 Token 计价，普通输入为总输入减去缓存命中输入，缓存命中输入和输出分别使用各自单价。图片按张计价，输入参考图和实际返回尺寸对应的输出图分别计价。Seedream 5.0 Pro 的首张输入参考图免费。上游缺少必要用量或尺寸时，该笔保留为待计价。
 
-工作台通过客户会话读取 `GET /api/customer/usage?month=YYYY-MM`。`summary.pricedCalls` 为所选日期范围的已计价任务数。`items[].billing` 为 `null` 或计价明细，其 `status` 可为 `priced`（已计价）、`pending`（待计价）或 `unbilled`（未计费）。其他字段包括 `pendingReason`、`resolution`、`containsVideoInput`、`priceVersion`、`termsVersion`、`unitPrice`、`payableBps`、`listAmount` 和 `amount`。`unitPrice` 为人民币元／百万 Token，`listAmount` 为折前金额，`amount` 为折后金额。
+项目默认未计费。按调用创建时间（UTC）匹配已生效的平台价目和项目计费条款。运营确认适用价目和生效时间后再启用计费。项目折扣以应付比例的基点表达，`8000` 表示按平台价的 80% 支付（8 折）。每笔调用先合计计价项，折前和折后金额各自四舍五入到整数微元。缺少真实用量、计价条件、适用价目或结算时间的成功调用进入待计价。金额响应以人民币元六位小数的字符串返回。
 
-可用 `day=YYYY-MM-DD` 筛选北京时间的任务创建日期。只传 `day` 时按该日期确定月份。明细支持 `page`、`pageSize` 分页，默认每页 100 条，最多 100 条。`summary.calls` 统计全部符合筛选条件的调用。添加 `includeTrend=true` 时，响应附带 `spendTrend`。它按北京时间的任务创建日统计最近 7 日，与列表筛选及分页独立。金额只汇总已计价的折后费用，待计价调用单独计数。没有已计价明细时金额为 `null`，实际已计价零元为 `"0.000000"`。
+工作台通过客户会话读取 `GET /api/customer/usage?month=YYYY-MM`。`summary.pricedCalls` 为所选日期范围的已计价调用数。`items[].billing` 为 `null` 或计价明细，其 `status` 可为 `priced`（已计价）、`pending`（待计价）或 `unbilled`（未计费）。金额字段 `listAmount` 和 `amount` 分别为折前、折后金额。视频保留分辨率、有无视频输入、价目版本和元／百万 Token 单价等字段。文本、图片明细另含 `modality` 及相应 Token 或图片张数。
+
+可用 `day=YYYY-MM-DD` 筛选北京时间的调用创建日期。只传 `day` 时按该日期确定月份。明细支持 `page`、`pageSize` 分页，默认每页 100 条，最多 100 条。`summary.calls` 统计全部符合筛选条件的调用。添加 `includeTrend=true` 时，响应附带 `spendTrend`。它按北京时间的调用创建日统计最近 7 日，与列表筛选及分页独立。金额只汇总已计价的折后费用，待计价调用单独计数。金额为 `null` 表示没有已计价明细，`"0.000000"` 表示实际计价为零元。
 
 指定的测试项目可通过普通工作台页面验收用量与账单预估。由服务端的 `SEEDANCE_CUSTOMER_DEMO_PROJECT_ID` 指定项目，`SEEDANCE_CUSTOMER_DEMO_DATABASE_PATH` 指向一份独立的只读 SQLite 测试快照。该项目的用量明细、七日趋势和月度预估通过普通查询读取测试快照。选择已有正式账单的月份时，工作台从真实账本读取账单和导出明细。其他客户的所有查询使用真实账本。
 
@@ -230,7 +232,7 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 
 平台价按「官网单价 × 平台比例」计算，例如 50% 为官网五折。可以按全部、视频、文本或图片批量设置，也可按档位单独录入。版本按选择的生效时间追加，最早可选官网价核对日期。预览列出现平台价、官网价及拟生效平台价，同时提示冲突或已排定的后续版本。同价自动跳过，全批变更与审计同时提交。
 
-项目折扣应用于平台价，例如平台按官网价的 50% 定价，项目应付比例为 80%，则应付单价为官网价的 40%。已计价用量和确认后的账单保留原价目。文本和图片支持配置平台价，目前只统计用量，暂未计入客户月账单。方舟账户合同价、资源包和实际扣款通过成本对账另行核对。
+项目折扣应用于平台价，例如平台按官网价的 50% 定价，项目应付比例为 80%，则应付单价为官网价的 40%。已计价用量和确认后的账单保留原价目。方舟账户合同价、资源包和实际扣款通过成本对账另行核对。
 
 运营在 `backend/` 目录运行以下命令，指定已初始化的 SQLite 文件、客户项目 ID、约定单价和来源。`BILLING_EFFECTIVE_AT` 使用带时区、精确到秒的 ISO 8601 时间，例如 `2026-12-01T00:00:00+08:00`。按相同方式为适用的模型、输出分辨率和视频输入档位分别录入价目。标准版的 4K 价目使用 `--resolution 4k`。2.5 Flash、2.0 Fast 和 2.0 Mini 的价目按各自的方舟模型版本录入，包含 480p 和 720p 的有视频输入、无视频输入档位。
 
@@ -246,11 +248,11 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 ..\.venv\Scripts\python.exe -B -m app.billing_cli --database "$env:BILLING_DB" reconcile
 ```
 
-`add-price` 返回 `priceVersion`，`set-project-terms` 返回 `termsVersion`。追加 `--disabled` 条款可从指定时间起停用项目计费。应用启动和视频后台查单时补录遗漏的成功任务。在资料补齐后运行 `reconcile` 重查遗漏或待计价任务，返回 `processedTasks`。已计价条目保留当时的价目与折扣版本。
+`add-price` 返回 `priceVersion`，`set-project-terms` 返回 `termsVersion`。追加 `--disabled` 条款可从指定时间起停用项目计费。应用启动时尝试补录，启用视频轮询时会周期性补录。关闭轮询的实例可在资料补齐后运行 `reconcile` 处理遗漏或待计价调用。命令返回处理的 `processedTasks` 和 `processedModelCalls`，已计价条目保留当时的价目与折扣版本。
 
 ## 月度账单
 
-账单按北京时间的任务结束月份归集，工作台的用量明细仍按任务创建月份查询。成功任务以方舟查询响应中有效的 `updated_at` 确认结束时间。缺少有效时间时保留已返回的用量。已启用计费的任务进入待计价状态，暂缓归集。已计价任务的折后金额先按微元汇总，再对账单总额四舍五入至分。 [方舟任务查询](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh)
+账单将文本、图片和视频按北京时间的结算月份统一归集。用量明细按调用创建日期查询。视频采用方舟查询响应中有效的 `updated_at`，文本和图片采用本站确认成功的时间。缺少结算时间时保留已有用量，暂缓归集。已计价调用的折后金额先按微元汇总，再对账单总额四舍五入至分。 [方舟任务查询](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh)
 
 本月及尚未确认的往期账单显示预估。运营确认已结束的账期后，金额、任务明细及确认时待计价数量一并冻结。同一账期重复确认会返回已有账单。确认后才补齐的用量列入来源账期之后按时间最早的开放账期，其明细保留 `sourceMonth`，标记为 `late_usage`。
 
@@ -262,7 +264,7 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 | 按账单 ID 查询已确认明细 | `GET /api/customer/billing/{statementId}?page=1&pageSize=50` |
 | 下载已确认账单完整明细 | `GET /api/customer/billing/{statementId}/export.csv` |
 
-省略 `month` 时默认本月，分页默认每页 50 条，最多 100 条。预估的 `status` 为 `estimate`，`id` 为空。已确认的 `status` 为 `confirmed`，`id` 为账单 ID。`summary` 返回本期已计价任务数 `usageCalls`、补计任务数 `lateCalls`、待计价任务数 `pendingCalls` 和折前、折后及应付金额。明细金额和折前、折后汇总为六位小数的人民币元字符串，`summary.payableAmount` 为两位小数。CSV 使用带 BOM 的 UTF-8，导出包含所有页的已确认明细。
+省略 `month` 时默认本月，分页默认每页 50 条，最多 100 条。预估的 `status` 为 `estimate`，`id` 为空。已确认的 `status` 为 `confirmed`，`id` 为账单 ID。`summary` 返回本期计价笔数 `usageCalls`、补计笔数 `lateCalls`、待计价笔数 `pendingCalls` 和折前、折后及应付金额。明细金额和折前、折后汇总为六位小数的人民币元字符串，`summary.payableAmount` 为两位小数。文本、图片明细的 `taskId` 为本站请求 ID，`modality` 为 `text` 或 `image`，`components` 保存各计价项的用量、单位、单价与价目版本。CSV 使用带 BOM 的 UTF-8，导出包含所有页的已确认明细，文本或图片账单包含用量和计价项列。
 
 运营在 `backend/` 目录按项目确认一个已结束的账期，`STATEMENT_MONTH` 格式为 `YYYY-MM`。
 
@@ -273,13 +275,15 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 
 确认命令返回 `statementId`、`month`、`status` 和 `payableAmount`，客户可在工作台选择账期查看和下载。
 
+部署支持混合月账单的版本前，备份 SQLite 并在副本上核对旧冻结账单。首次确认含文本或图片明细的账单后，回滚目标也须支持读取这些明细，才能完整呈现已冻结的应付金额与明细。
+
 ### 筛选与导出项目用量
 
 客户工作台的「用量与账单」默认打开「月度账单」。用「年份」和「月份」下拉框切换账期，可核对整月应付金额，按需打开「查看账单明细」。确认后的账期可下载冻结账单。
 
 切到「调用记录」，可按本项目业务 Key、模型和开始／结束日期筛选文本、图片及视频调用，历史用量仍可按已撤销或已过期的 Key 筛选。日期按北京时间的调用创建日计算，包含首尾两日。账期选择和调用筛选分别保留，概览图表可直接打开指定日期的调用记录。
 
-「导出调用记录 CSV」导出全部符合条件的真实项目记录，包括实际用量、计价状态和已计价金额。文本和图片尚未纳入客户计费，金额显示为空。体验账号的概览和账单预估可能读取演示数据，筛选用量和调用记录 CSV 使用项目真实记录。
+「导出调用记录 CSV」导出全部符合条件的真实项目记录，包括实际用量、计价状态和已计价金额。待计价和未计费记录的金额留空。体验账号的概览和账单预估可能读取演示数据，筛选用量和调用记录 CSV 使用项目真实记录。
 
 工作台会话使用 `GET /api/customer/usage/report` 查询，参数为 `keyId`、`model`、`from`、`to`、`page` 和 `pageSize`。`GET /api/customer/usage/report.csv` 使用相同筛选条件，导出全部结果。
 
