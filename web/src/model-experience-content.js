@@ -1,7 +1,15 @@
+const modelAliases = {
+  text: ['doubao-seed-2.1-lite', 'doubao-seed-2.1-pro'],
+  image: ['doubao-seedream-5.5', 'doubao-seedream-5.0-pro'],
+};
+
+export const MODEL_EXPERIENCE_PREVIEW_MODELS = Object.entries(modelAliases)
+  .flatMap(([type, ids]) => ids.map((id) => ({ id, type })));
+
 export const MODEL_EXPERIENCE_CONTENT = {
   text: {
     endpoint: '/v1/chat/completions',
-    defaultModel: 'doubao-seed-2.1-lite',
+    defaultModel: modelAliases.text[0],
     examples: [
       {
         id: 'text-summary',
@@ -25,7 +33,7 @@ export const MODEL_EXPERIENCE_CONTENT = {
   },
   image: {
     endpoint: '/v1/images/generations',
-    defaultModel: 'doubao-seedream-5.5',
+    defaultModel: modelAliases.image[0],
     examples: [
       {
         id: 'image-tram',

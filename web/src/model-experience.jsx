@@ -47,7 +47,7 @@ function ApiExample({ mode, model, content }) {
   );
 }
 
-export function ExperienceFrame({ mode, model, onApplyExample, examplesDisabled, controls, children }) {
+export function ExperienceFrame({ mode, model, onApplyExample, examplesDisabled, children }) {
   const [active, setActive] = useState('playground');
   const id = useId();
   const tabs = useRef({});
@@ -85,7 +85,6 @@ export function ExperienceFrame({ mode, model, onApplyExample, examplesDisabled,
               onClick={() => selectView(view)} onKeyDown={(event) => moveTab(event, index)}>{label}</button>
           ))}
         </div>
-        {controls}
       </div>
       <div className="experience-view" ref={playground} role="tabpanel" id={`${id}-playground`} aria-labelledby={`${id}-playground-tab`}
         hidden={active !== 'playground'}>{children}</div>

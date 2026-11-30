@@ -3,9 +3,13 @@ import { customerApi, requestErrorMessage } from './api.js';
 import { businessKeyPattern, ExperienceKeyOptions, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { httpsImageUrl, modelApi } from './model-api.js';
+import { MODEL_EXPERIENCE_PREVIEW_MODELS } from './model-experience-content.js';
 import { ExperienceFrame } from './model-experience.jsx';
-import { formatDate } from './workbench-format.jsx';
+import { customImageSizeError, imageSizeLimits } from './model-image-size.js';
+import { formatDate, formatNumber } from './workbench-format.jsx';
 import './model-playground.css';
+
+const modelTypes = { text: '文本', image: '图片' };
 
 function displayError(error) {
   if (error.status === 401 || error.status === 403) return '业务 Key 无效、已撤销或已过期。请连接本项目的有效 Key。';
@@ -33,21 +37,27 @@ function Answer({ output, busy, view, imageMode }) {
 function TextSettings({ settings, onChange }) {
   return (
     <div className="model-advanced-fields">
-      <label>
-        输出 Token 上限
-        <input type="number" min={1} max={65536} value={settings.maxTokens}
-          placeholder="模型默认值" onChange={(event) => onChange('maxTokens', event.target.value)} />
-      </label>
-      <label>
-        温度（Temperature）
-        <input type="number" min={0} max={2} step="any" value={settings.temperature}
-          placeholder="模型默认值" onChange={(event) => onChange('temperature', event.target.value)} />
-      </label>
-      <label>
-        采样概率（Top P）
-        <input type="number" min={0} max={1} step="any" value={settings.topP}
-          placeholder="模型默认值" onChange={(event) => onChange('topP', event.target.value)} />
-      </label>
+      <div className="model-advanced-field">
+        <label htmlFor="model-max-tokens">输出 Token 上限</label>
+        <input id="model-max-tokens" type="number" min={1} max={65536} value={settings.maxTokens}
+          aria-describedby="model-max-tokens-hint" placeholder="模型默认值"
+          onChange={(event) => onChange('maxTokens', event.target.value)} />
+        <small id="model-max-tokens-hint" className="model-field-hint">1–65536 的整数，例如 2048。</small>
+      </div>
+      <div className="model-advanced-field">
+        <label htmlFor="model-temperature">温度（Temperature）</label>
+        <input id="model-temperature" type="number" min={0} max={2} step="any" value={settings.temperature}
+          aria-describedby="model-temperature-hint" placeholder="模型默认值"
+          onChange={(event) => onChange('temperature', event.target.value)} />
+        <small id="model-temperature-hint" className="model-field-hint">0–2，例如 0.7。值越高，输出越多样。</small>
+      </div>
+      <div className="model-advanced-field">
+        <label htmlFor="model-top-p">采样概率（Top P）</label>
+        <input id="model-top-p" type="number" min={0} max={1} step="any" value={settings.topP}
+          aria-describedby="model-top-p-hint" placeholder="模型默认值"
+          onChange={(event) => onChange('topP', event.target.value)} />
+        <small id="model-top-p-hint" className="model-field-hint">大于 0 且不超过 1，例如 0.9。</small>
+      </div>
       <div className="model-advanced-field">
         <label htmlFor="model-thinking">思考模式</label>
         <select id="model-thinking" value={settings.thinking} onChange={(event) => onChange('thinking', event.target.value)}>
@@ -60,14 +70,18 @@ function TextSettings({ settings, onChange }) {
   );
 }
 
-function ImageSettings({ settings, onChange }) {
+function ImageSettings({ model, settings, onChange }) {
+  const limits = imageSizeLimits(model);
+
   return (
     <div className="model-advanced-fields">
-      <label className="model-reference-url">
-        参考图地址（选填）
-        <input type="url" pattern="https://.+" value={settings.imageUrl}
-          onChange={(event) => onChange('imageUrl', event.target.value)} placeholder="https://" />
-      </label>
+      <div className="model-advanced-field model-reference-url">
+        <label htmlFor="model-reference-image">参考图地址（选填）</label>
+        <input id="model-reference-image" type="url" pattern="https://.+" maxLength={4096} value={settings.imageUrl}
+          aria-describedby="model-reference-image-hint" onChange={(event) => onChange('imageUrl', event.target.value)}
+          placeholder="https://example.com/reference.png" />
+        <small id="model-reference-image-hint" className="model-field-hint">填一个公开可访问的 HTTPS 图片直链，最多 4096 个字符。</small>
+      </div>
       <div className="model-advanced-field">
         <label htmlFor="model-image-size">图片尺寸</label>
         <select id="model-image-size" value={settings.size} onChange={(event) => onChange('size', event.target.value)}>
@@ -75,8 +89,21 @@ function ImageSettings({ settings, onChange }) {
           <option value="1K">1K</option>
           <option value="1.5K">1.5K</option>
           <option value="2K">2K</option>
+          <option value="custom">自定义（宽x高）</option>
         </select>
       </div>
+      {settings.size === 'custom' && (
+        <div className="model-advanced-field">
+          <label htmlFor="model-custom-size">自定义尺寸</label>
+          <input id="model-custom-size" type="text" required maxLength={13} value={settings.customSize}
+            aria-describedby="model-custom-size-hint" placeholder="1024x1024"
+            onChange={(event) => onChange('customSize', event.target.value)} />
+          <small id="model-custom-size-hint" className="model-field-hint">
+            宽x高，用小写 x 连接两个正整数，例如 1024x1024。
+            {limits && <>总像素数 {formatNumber(limits.minPixels)}–{formatNumber(limits.maxPixels)}，长边与短边之比最高 {limits.maxAspectRatio}:1。</>}
+          </small>
+        </div>
+      )}
       <div className="model-advanced-field">
         <label htmlFor="model-image-format">输出格式</label>
         <select id="model-image-format" value={settings.outputFormat} onChange={(event) => onChange('outputFormat', event.target.value)}>
@@ -103,11 +130,10 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const [activeKey, setActiveKey] = useState(null);
   const [createdKey, setCreatedKey] = useState(null);
   const [models, setModels] = useState([]);
-  const [mode, setMode] = useState('text');
   const [selectedModel, setSelectedModel] = useState('');
-  const [prompt, setPrompt] = useState('');
+  const [prompts, setPrompts] = useState({ text: '', image: '' });
   const [textSettings, setTextSettings] = useState({ maxTokens: '', temperature: '', topP: '', thinking: '' });
-  const [imageSettings, setImageSettings] = useState({ imageUrl: '', size: '', outputFormat: '', watermark: '' });
+  const [imageSettings, setImageSettings] = useState({ imageUrl: '', size: '', customSize: '', outputFormat: '', watermark: '' });
   const [result, setResult] = useState(null);
   const [resultView, setResultView] = useState('preview');
   const [pending, setPending] = useState(null);
@@ -118,13 +144,17 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const retry = useRef(null);
   const advanced = useRef(null);
 
+  const catalog = activeKey ? models : MODEL_EXPERIENCE_PREVIEW_MODELS;
+  const choice = catalog.find(({ id }) => id === selectedModel) ?? catalog[0];
+  const model = choice?.id ?? '';
+  const mode = choice?.type ?? 'text';
   const imageMode = mode === 'image';
-  const textModels = models.filter(({ type }) => type === 'text');
-  const imageModels = models.filter(({ type }) => type === 'image');
-  const eligibleModels = imageMode ? imageModels : textModels;
-  const model = eligibleModels.find(({ id }) => id === selectedModel)?.id ?? eligibleModels[0]?.id ?? '';
+  const prompt = prompts[mode];
+  const textModels = catalog.filter(({ type }) => type === 'text');
+  const imageModels = catalog.filter(({ type }) => type === 'image');
   const maxPromptLength = imageMode ? 8000 : 32768;
-  const hasAdvancedSettings = Object.values(imageMode ? imageSettings : textSettings).some(Boolean);
+  const { imageUrl, size, customSize, outputFormat, watermark } = imageSettings;
+  const hasAdvancedSettings = (imageMode ? [imageUrl, size, outputFormat, watermark] : Object.values(textSettings)).some(Boolean);
 
   useEffect(() => () => operation.current?.abort(), []);
   useEffect(() => {
@@ -133,6 +163,10 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
       keyInput.current?.focus();
     }
   }, [activeKey]);
+
+  function changePrompt(value) {
+    setPrompts((previous) => ({ ...previous, [mode]: value }));
+  }
 
   async function action(kind, callback) {
     if (operation.current) return;
@@ -211,7 +245,6 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
       return;
     }
     const { maxTokens, temperature, topP, thinking } = textSettings;
-    const { imageUrl, size, outputFormat, watermark } = imageSettings;
     const reference = imageMode && imageUrl.trim() ? httpsImageUrl(imageUrl.trim()) : null;
     if (imageMode && imageUrl.trim() && !reference) {
       setError('请输入公开的 HTTPS 参考图地址。');
@@ -223,6 +256,15 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
       advanced.current.open = true;
       return;
     }
+    const outputSize = size === 'custom' ? customSize.trim() : size;
+    if (imageMode && size === 'custom') {
+      const sizeProblem = customImageSizeError(outputSize, model);
+      if (sizeProblem) {
+        setError(sizeProblem);
+        advanced.current.open = true;
+        return;
+      }
+    }
     action('generate', async (signal) => {
       setResult(null);
       setResultView('preview');
@@ -231,7 +273,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
           model,
           prompt: prompt.trim(),
           ...(reference ? { image: reference } : {}),
-          ...(size ? { size } : {}),
+          ...(outputSize ? { size: outputSize } : {}),
           ...(outputFormat ? { output_format: outputFormat } : {}),
           ...(watermark !== '' ? { watermark: watermark === 'true' } : {}),
         };
@@ -275,19 +317,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   }
 
   return (
-    <ExperienceFrame mode={mode} model={model} onApplyExample={setPrompt} examplesDisabled={Boolean(pending)} controls={(
-      <label className="experience-kind">
-        体验类型
-        <select value={mode} disabled={Boolean(pending)} onChange={(event) => {
-          setMode(event.target.value);
-          setResult(null);
-          setError('');
-        }}>
-          <option value="text">文本对话</option>
-          <option value="image">图片生成</option>
-        </select>
-      </label>
-    )}>
+    <ExperienceFrame mode={mode} model={model} onApplyExample={changePrompt} examplesDisabled={Boolean(pending)}>
       <div className="model-playground">
         {!activeKey && (
           <ExperienceKeyOptions draft={inputKey} inputRef={keyInput} activity={pending} createDisabled={Boolean(createdKey)}
@@ -313,34 +343,49 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
             {createdKey && <KeyReveal secret={createdKey.secret} expiresAt={createdKey.expiresAt} onClose={() => setCreatedKey(null)} />}
             <form className="model-form" onSubmit={generate}>
               <fieldset disabled={Boolean(pending)}>
-                <label>
-                  模型
-                  <select value={model} onChange={(event) => setSelectedModel(event.target.value)} disabled={!model}
-                    aria-describedby={activeKey ? 'model-catalog-counts' : undefined}>
-                    {!model && <option value="">{activeKey ? '项目暂无可用模型' : '连接 API Key 后选择'}</option>}
-                    {eligibleModels.map(({ id }) => <option key={id}>{id}</option>)}
+                <div className="model-advanced-field model-picker">
+                  <div className="model-picker-label">
+                    <label htmlFor="experience-model">模型</label>
+                    {model && <span className="model-kind-badge">{modelTypes[mode]}生成</span>}
+                  </div>
+                  <select id="experience-model" value={model} disabled={!model} aria-describedby="model-catalog-counts"
+                    onChange={(event) => {
+                      setSelectedModel(event.target.value);
+                      setResult(null);
+                      setError('');
+                    }}>
+                    {!model && <option value="">项目暂无可用模型</option>}
+                    {[textModels, imageModels].map((group) => {
+                      if (!group.length) return null;
+                      const label = modelTypes[group[0].type];
+                      return (
+                        <optgroup key={group[0].type} label={label + '模型'}>
+                          {group.map(({ id }) => <option key={id} value={id}>{id} · {label}</option>)}
+                        </optgroup>
+                      );
+                    })}
                   </select>
-                </label>
-                {activeKey && <p className="model-catalog-note" id="model-catalog-counts">
-                  可用模型：文本 {textModels.length} 个 · 图片 {imageModels.length} 个
-                </p>}
-                {activeKey && !model && <p className="message" role="status">项目暂时没有这类可用模型。</p>}
+                </div>
+                <p className="model-catalog-note" id="model-catalog-counts">
+                  {activeKey ? '可用模型：文本 ' + textModels.length + ' 个 · 图片 ' + imageModels.length + ' 个'
+                    : '可先选模型预览参数，连接 Key 后确认可用模型。'}
+                </p>
                 <label>
                   提示词
                   <textarea required rows={5} maxLength={maxPromptLength} value={prompt}
                     placeholder={imageMode ? '描述要生成的画面' : '输入要向模型提问的内容'}
-                    onChange={(event) => setPrompt(event.target.value)} />
+                    onChange={(event) => changePrompt(event.target.value)} />
                 </label>
-                <details className="experience-advanced" key={mode} ref={advanced}
+                <details className="experience-advanced" ref={advanced}
                   onInvalid={(event) => { event.currentTarget.open = true; }}>
                   <summary>高级参数{hasAdvancedSettings ? '（已设置）' : ''}</summary>
                   {imageMode
-                    ? <ImageSettings settings={imageSettings}
+                    ? <ImageSettings model={model} settings={imageSettings}
                       onChange={(name, value) => setImageSettings((settings) => ({ ...settings, [name]: value }))} />
                     : <TextSettings settings={textSettings}
                       onChange={(name, value) => setTextSettings((settings) => ({ ...settings, [name]: value }))} />}
                 </details>
-                <button className="button primary" type="submit" disabled={!model || !prompt.trim()}>
+                <button className="button primary" type="submit" disabled={!activeKey || !model || !prompt.trim()}>
                   {pending === 'generate' ? '正在生成…' : imageMode ? '生成图片' : '生成文本'}
                 </button>
               </fieldset>

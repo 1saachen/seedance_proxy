@@ -34,24 +34,6 @@
 .experience-tabs button:focus-visible { outline-offset: -2px; }
 .experience-view[hidden] { display: none; }
 
-.experience-kind {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding-block: 0.35rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.experience-kind select {
-  padding: 0.29rem 0.4rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--paper);
-  color: var(--text);
-  font: inherit;
-}
-
 .experience-reference { overflow: hidden; }
 
 .experience-code-head,

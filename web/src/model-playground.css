@@ -43,15 +43,41 @@
   color: var(--text);
 }
 .model-form textarea { resize: vertical; }
+.model-picker { width: 100%; }
+.model-picker-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.55rem;
+}
+.model-picker-label label { width: auto; }
+.model-kind-badge {
+  padding: 0.08rem 0.42rem;
+  border-radius: 0.3rem;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 0.78rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
 .model-catalog-note { margin-top: -0.5rem; color: var(--muted); font-size: 0.875rem; }
 .model-advanced-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  align-items: end;
+  align-items: start;
   gap: 0.65rem;
 }
-.model-advanced-fields :is(label, .model-advanced-field) { min-width: 0; }
-.model-advanced-field { display: grid; gap: 0.35rem; }
+.model-advanced-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.model-field-hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .model-reference-url { grid-column: 1 / -1; }
 .model-key-state {
   display: flex;
