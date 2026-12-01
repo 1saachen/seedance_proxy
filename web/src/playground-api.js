@@ -273,8 +273,9 @@ export async function submitVideoRun(key, run, signal, onStep) {
     return run.taskId;
   } catch (error) {
     if (error.taskId) run.taskId = error.taskId;
-    if (error.code === 'video_submission_failed' || (!wasUncertain && !run.taskId &&
-      (error.code === 'provider_unavailable' || [400, 401, 403, 404, 422, 429].includes(error.status)))) {
+    const rejectedBeforeSubmission = error.code === 'provider_unavailable' || error.code === 'project_budget_estimate_unavailable' ||
+      [400, 401, 403, 404, 422, 429].includes(error.status);
+    if (error.code === 'video_submission_failed' || (!wasUncertain && !run.taskId && rejectedBeforeSubmission)) {
       run.submissionUncertain = false;
     }
     throw error;

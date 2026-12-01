@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { customerApi, requestErrorMessage } from './api.js';
+import { customerApi, projectSpendErrorMessage, requestErrorMessage } from './api.js';
 import { businessKeyPattern, ExperienceKeyOptions, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { httpsImageUrl, modelApi } from './model-api.js';
@@ -12,6 +12,8 @@ import './model-playground.css';
 const modelTypes = { text: '文本', image: '图片' };
 
 function displayError(error) {
+  const spendMessage = projectSpendErrorMessage(error.code);
+  if (spendMessage) return spendMessage;
   if (error.status === 401 || error.status === 403) return '业务 Key 无效、已撤销或已过期。请连接本项目的有效 Key。';
   if (error.status === 409) return '图片请求尚待确认。请稍后用相同参数重试。';
   if (error.code === 'key_concurrency_exceeded') return '当前业务 Key 已达到共享并发上限，请等已有生成结束后重试。';

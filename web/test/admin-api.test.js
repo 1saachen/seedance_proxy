@@ -75,6 +75,37 @@ test('administrator grants and revokes Seedance through the project entitlement 
   }
 });
 
+test('project spend settings read and update individual controls without overwriting the other', async (t) => {
+  const controller = new AbortController();
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    monthlyBudget: '12.340001', paused: true, month: '2026-12', usedAmount: '2.000000',
+    reservedAmount: '1.000000', unknownCount: 0,
+  }));
+
+  assert.equal((await adminApi.spendControls('p/fixture', controller.signal)).monthlyBudget, '12.340001');
+  await adminApi.updateSpendControls('p/fixture', { monthlyBudget: '12.340001' }, 'fixture-csrf');
+  await adminApi.updateSpendControls('p/fixture', { paused: true }, 'fixture-csrf');
+  await adminApi.updateSpendControls('p/fixture', { monthlyBudget: null }, 'fixture-csrf');
+
+  const calls = fetch.mock.calls.map(({ arguments: args }) => args);
+  const [, read] = calls[0];
+  assert.equal(read.method, 'GET');
+  assert.equal(read.signal, controller.signal);
+  assert.equal(read.headers['X-CSRF-Token'], undefined);
+  for (const [path, options] of calls) {
+    assert.equal(path, '/api/admin/projects/p%2Ffixture/spend-controls');
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.cache, 'no-store');
+  }
+  for (const [, options] of calls.slice(1)) {
+    assert.equal(options.method, 'PATCH');
+    assert.equal(options.headers['X-CSRF-Token'], 'fixture-csrf');
+  }
+  assert.deepEqual(calls.slice(1).map(([, options]) => JSON.parse(options.body)), [
+    { monthlyBudget: '12.340001' }, { paused: true }, { monthlyBudget: null },
+  ]);
+});
+
 test('official price import previews the scope, exact ratio and Beijing time and applies its token with CSRF', async (t) => {
   const preview = { effectiveAt: '2026-11-28T16:00:00Z', kind: 'all', payableBps: 5000, previewToken: 'fixture-preview-token' };
   const applied = { createdCount: 28, skippedCount: 0 };

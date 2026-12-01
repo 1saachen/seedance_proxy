@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { customerApi, requestErrorMessage } from './api.js';
+import { customerApi, projectSpendErrorMessage, requestErrorMessage } from './api.js';
 import { ExperienceKeyOptions, businessKeyPattern, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { ExperienceFrame } from './model-experience.jsx';
@@ -57,6 +57,8 @@ const failureMessages = {
 };
 
 function businessError(error) {
+  const spendMessage = projectSpendErrorMessage(error.code);
+  if (spendMessage) return spendMessage;
   if (error.code === 'key_rpm_exceeded' && error.retryAfter) {
     return `当前业务 Key 已达到每分钟请求上限，请在 ${error.retryAfter} 秒后继续。`;
   }

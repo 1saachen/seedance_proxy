@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { adminApi } from './admin-api.js';
 import { ProjectTerms, Statements, Usage } from './admin-billing.jsx';
-import { DataTable, Dialog, LoadState, Message, Pager, useAdminMutation, useAdminQuery } from './admin-ui.jsx';
+import { DataTable, Dialog, LoadState, Message, Pager, useAdminMutation, useAdminQuery, yuan } from './admin-ui.jsx';
 import { formatDate, formatNumber, Status } from './workbench-format.jsx';
 
 function CreateCustomer({ csrfToken, onClose, onCreated, onExpired }) {
@@ -197,6 +197,104 @@ function ProjectModelAccess({ project, csrfToken, onExpired, onSaved }) {
   );
 }
 
+function SpendControls({ projectId, initial, csrfToken, onExpired }) {
+  const [controls, setControls] = useState(initial);
+  const [budget, setBudget] = useState(initial.monthlyBudget ?? '');
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState('');
+  const mutation = useAdminMutation(onExpired);
+  const { paused, month, monthlyBudget, usedAmount, reservedAmount, unknownCount } = controls;
+  const pauseLabel = paused ? '恢复推理' : '紧急停用推理';
+  const budgetChanged = budget !== (monthlyBudget ?? '');
+
+  async function refresh() {
+    const result = await mutation.run(() => adminApi.spendControls(projectId));
+    if (!result) return;
+    setControls(result);
+    if (!budgetChanged) setBudget(result.monthlyBudget ?? '');
+    setNotice('项目费用已刷新。');
+  }
+
+  async function saveBudget(event) {
+    event.preventDefault();
+    if (!budgetChanged) return;
+    const result = await mutation.run(() => adminApi.updateSpendControls(projectId, {
+      monthlyBudget: budget === '' ? null : budget,
+    }, csrfToken));
+    if (!result) return;
+    setControls(result);
+    setBudget(result.monthlyBudget ?? '');
+    setNotice('月度费用上限已保存。');
+  }
+
+  async function changePause() {
+    const result = await mutation.run(() => adminApi.updateSpendControls(projectId, { paused: !paused }, csrfToken));
+    if (!result) return;
+    setControls(result);
+    if (!budgetChanged) setBudget(result.monthlyBudget ?? '');
+    setConfirming(false);
+    setNotice(result.paused ? '该项目已停用新推理。' : '该项目已恢复推理。');
+  }
+
+  return (
+    <>
+      <div className="admin-toolbar">
+        <div>
+          <h3>项目费用控制</h3>
+          <p>{month} · 北京时间自然月 · 按方舟官方刊例价估算，自费用控制功能上线起累计。</p>
+        </div>
+        <button type="button" className="button secondary" disabled={mutation.busy} onClick={refresh}>刷新额度</button>
+      </div>
+      <dl className="admin-metrics">
+        <div><dt>推理状态</dt><dd>{paused ? '已停用' : '已启用'}</dd></div>
+        <div><dt>月度上限</dt><dd>{monthlyBudget == null ? '不限' : yuan(monthlyBudget)}</dd></div>
+        <div><dt>已用估算</dt><dd>{yuan(usedAmount)}</dd></div>
+        <div><dt>预留额度</dt><dd>{yuan(reservedAmount)}</dd></div>
+      </dl>
+      {unknownCount > 0 && (
+        <p className="admin-notice" role="status">{formatNumber(unknownCount)} 笔费用待核对。设有月度上限的项目在费用无法估算时将停止受理新推理。</p>
+      )}
+      <form className="admin-form" onSubmit={saveBudget}>
+        <label className="admin-field">月度费用上限（元）
+          <input name="monthlyBudget" inputMode="decimal" pattern="[0-9]{1,9}([.][0-9]{1,6})?" maxLength={16}
+            value={budget} onChange={(event) => setBudget(event.target.value)} disabled={mutation.busy}
+            autoComplete="off" aria-describedby="admin-project-budget-hint" />
+          <small id="admin-project-budget-hint">所有业务 Key 共同使用此上限。最多输入 9 位整数和 6 位小数。留空不限，填 0 阻止新推理。</small>
+        </label>
+        <div className="admin-form-actions">
+          <button type="button" className={`button ${paused ? 'secondary' : 'danger'}`} disabled={mutation.busy}
+            onClick={() => setConfirming(true)}>{pauseLabel}</button>
+          <button className="button primary" disabled={mutation.busy || !budgetChanged}>保存上限</button>
+        </div>
+      </form>
+      {!confirming && <Message error={mutation.error} notice={notice} />}
+      {confirming && (
+        <Dialog title={pauseLabel} onClose={() => setConfirming(false)} busy={mutation.busy}>
+          <p>{paused ? '恢复后，新请求继续受项目月度费用上限约束。' :
+            '项目所有业务 Key 的新文本、图片和视频推理将停止受理。已受理请求继续处理，已有视频任务可查询。'}</p>
+          <Message error={mutation.error} />
+          <div className="admin-form-actions">
+            <button type="button" className="button secondary" autoFocus disabled={mutation.busy}
+              onClick={() => setConfirming(false)}>取消</button>
+            <button type="button" className={`button ${paused ? 'primary' : 'danger'}`} disabled={mutation.busy}
+              onClick={changePause}>{mutation.busy ? '正在保存…' : `确认${pauseLabel}`}</button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function ProjectSpend({ projectId, csrfToken, onExpired }) {
+  const load = useCallback((signal) => adminApi.spendControls(projectId, signal), [projectId]);
+  const resource = useAdminQuery(load, onExpired);
+  return (
+    <LoadState resource={resource}>{(initial) => (
+      <SpendControls projectId={projectId} initial={initial} csrfToken={csrfToken} onExpired={onExpired} />
+    )}</LoadState>
+  );
+}
+
 function ProjectDetail({ project, onExpired, csrfToken, onModelAccessSaved }) {
   const [section, setSection] = useState('usage');
   return (
@@ -214,6 +312,7 @@ function ProjectDetail({ project, onExpired, csrfToken, onModelAccessSaved }) {
           ['usage', '用量核查'],
           ['statements', '月账单'],
           ['terms', '计费条款'],
+          ['spend', '费用控制'],
           ['keys', '业务 Key'],
           ['models', '模型授权'],
         ].map(([id, text]) => (
@@ -224,6 +323,7 @@ function ProjectDetail({ project, onExpired, csrfToken, onModelAccessSaved }) {
         {section === 'usage' && <Usage projectId={project.id} onExpired={onExpired} />}
         {section === 'statements' && <Statements project={project} onExpired={onExpired} csrfToken={csrfToken} />}
         {section === 'terms' && <ProjectTerms projectId={project.id} onExpired={onExpired} csrfToken={csrfToken} />}
+        {section === 'spend' && <ProjectSpend projectId={project.id} onExpired={onExpired} csrfToken={csrfToken} />}
         {section === 'keys' && <ProjectKeys projectId={project.id} onExpired={onExpired} csrfToken={csrfToken} />}
         {section === 'models' && <ProjectModelAccess project={project} onExpired={onExpired} csrfToken={csrfToken}
           onSaved={onModelAccessSaved} />}

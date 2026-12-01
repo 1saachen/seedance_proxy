@@ -13,6 +13,7 @@ const auditActions = {
   'auth.logout': '管理员退出',
   'customer.create': '开通客户',
   'project.model_access.update': '调整模型授权',
+  'project.spend_controls.update': '调整项目费用控制',
   'key.limits.update': '调整业务 Key 限额',
   'billing.statement.confirm': '确认月账单',
   'billing.terms.create': '新增计费条款',
@@ -62,6 +63,10 @@ function auditValue(key, value) {
     const concurrency = value.concurrencyLimit == null ? '不限' : formatNumber(value.concurrencyLimit);
     const rpm = value.rpmLimit == null ? '不限' : formatNumber(value.rpmLimit);
     return '并发 ' + concurrency + '，RPM ' + rpm;
+  }
+  if ((key === 'before' || key === 'after') && typeof value?.paused === 'boolean') {
+    const budget = value.monthlyBudget == null ? '不限' : yuan(value.monthlyBudget);
+    return '推理' + (value.paused ? '已停用' : '已启用') + '，月度费用上限 ' + budget;
   }
   if (key === 'effectiveAt') return formatDate(value);
   if (key === 'payableBps') return value / 100 + '%';

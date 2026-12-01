@@ -42,6 +42,10 @@ export const adminApi = {
   updateModelAccess: (id, seedanceEnabled, csrfToken) => request(projectPath(id) + '/model-access', {
     method: 'PUT', body: { seedanceEnabled }, csrfToken,
   }),
+  spendControls: (id, signal) => request(projectPath(id) + '/spend-controls', { signal }),
+  updateSpendControls: (id, body, csrfToken) => request(projectPath(id) + '/spend-controls', {
+    method: 'PATCH', body, csrfToken,
+  }),
   keys: (id, signal) => request(projectPath(id) + '/keys', { signal }),
   updateKeyLimits: (projectId, keyId, body, csrfToken) =>
     request(projectPath(projectId) + '/keys/' + encodeURIComponent(keyId) + '/limits', {

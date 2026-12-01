@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import billing, general_models, key_limits, model_access
+from . import billing, general_models, key_limits, model_access, project_spend, spend_estimates
 from .accounts import BusinessPrincipal, SeedancePrincipal, require_business_key
 from .asset_presets import is_preset_reference, translate_preset
 from .assets import is_asset_reference, is_public_https, translate_reference
@@ -416,7 +416,7 @@ def _previous_submission(
     ).fetchone()
 
 
-@router.post(TASKS_PATH)
+@router.post(TASKS_PATH, responses=general_models.LIMIT_RESPONSES)
 async def create_task(
     request: Request,
     principal: SeedancePrincipal,
@@ -448,7 +448,9 @@ async def create_task(
     if callback_url is not None and not request.app.state.settings.video_callback_poll_seconds:
         raise _error(503, "video_callback_unavailable", "Video callback delivery is not configured")
     headers = _ark_headers(request.app)
-    upstream_model = SEEDANCE_MODELS[payload.model].upstream_id
+    model = SEEDANCE_MODELS[payload.model]
+    upstream_model = model.upstream_id
+    has_video_input = any(isinstance(item, VideoContent) for item in payload.content)
     if any(
         item["type"] in ASSET_MEDIA_TYPES and inline_media_type(item[item["type"]]["url"])
         for item in clean["content"]
@@ -461,6 +463,7 @@ async def create_task(
             existing = _previous_submission(connection, principal, idempotency_hash)
             if existing is not None:
                 return _replay(existing, fingerprint)
+        project_spend.require_active(connection, principal.project_id)
         key_limits.enforce_concurrency(connection, principal.key_id)
         result = connection.execute(
             """INSERT INTO video_tasks
@@ -468,21 +471,31 @@ async def create_task(
                  requested_resolution, contains_video_input, upstream_model, is_draft, safety_identifier_hash)
                 SELECT ?, ?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?, ?
                 WHERE (SELECT COUNT(*) FROM video_tasks WHERE project_id = ?
-                       AND created_at >= DATETIME('now', '+8 hours', 'start of day', '-8 hours')) < ?""",
+                       AND created_at >= DATETIME('now', '+8 hours', 'start of day', '-8 hours')) < ?
+                RETURNING CAST(strftime('%s', created_at) AS INTEGER) AS created_epoch""",
             (task_id, principal.project_id, principal.key_id, idempotency_hash, fingerprint,
-             payload.model, clean.get("resolution"), any(isinstance(item, VideoContent) for item in payload.content),
+             payload.model, clean.get("resolution"), has_video_input,
              upstream_model, bool(payload.draft), safety_identifier_hash,
              principal.project_id, request.app.state.settings.video_daily_limit),
-        )
-        if result.rowcount == 0:
+        ).fetchone()
+        if result is None:
             raise _error(429, "video_daily_limit", "Project reached its daily video submission limit")
         if callback_url is not None:
             register_callback(connection, task_id, callback_url)
+        inherits_geometry = model.video.frame_ratio_adaptive and (
+            payload.omni_reference_task_type in {"edit", "extend"}
+            or any(isinstance(item, ImageContent) and item.role == "first_frame" for item in payload.content)
+            or (has_video_input and payload.omni_reference_task_type in {None, "auto"})
+        )
         for item in clean["content"]:
             kind = item["type"]
             if kind == "draft_task":
                 draft_id = item["draft_task"]["id"]
                 draft = _usable_draft(connection, principal, draft_id, payload.model, upstream_model)
+                # Old drafts may lack this field. Reserve for video input in that case.
+                has_video_input = draft["contains_video_input"] != 0
+                draft_ratio = json.loads(draft["result_json"]).get("ratio")
+                inherits_geometry = draft_ratio not in RATIOS - {"adaptive"}
                 connection.execute(
                     "UPDATE video_tasks SET draft_task_id = ?, contains_video_input = ? WHERE id = ?",
                     (draft_id, draft["contains_video_input"], task_id),
@@ -500,6 +513,15 @@ async def create_task(
                     connection, principal.project_id, url, media_type=ASSET_MEDIA_TYPES[kind],
                     upstream_project=request.app.state.settings.ark_asset_project,
                 )
+        estimate = spend_estimates.estimate_video(
+            upstream_model, (clean.get("resolution", "720p"),), model.video.max_duration,
+            has_video_input=has_video_input, output_duration=clean.get("duration"),
+            adaptive_ratio=inherits_geometry, uses_tools=bool(payload.tools),
+        )
+        project_spend.reserve(
+            connection, principal.project_id, task_id, estimate, now=result["created_epoch"],
+            unpriced_addons=bool(payload.tools),
+        )
     clean["model"] = upstream_model
     upstream_id = None
     status = "submission_unknown"
@@ -522,6 +544,8 @@ async def create_task(
             # The same provider task cannot be assigned to a second business Key or charged twice.
             upstream_id, status = None, "submission_unknown"
             connection.execute("UPDATE video_tasks SET status = ? WHERE id = ?", (status, task_id))
+        if status == "submission_failed":
+            project_spend.release(connection, task_id)
     if upstream_id is None:
         raise _submission_error(status, task_id)
     return {"id": task_id}
@@ -665,6 +689,8 @@ async def _refresh_task(app: FastAPI, row: sqlite3.Row, headers: dict[str, str])
                WHERE id = ? AND (status = 'queued' OR (status = 'running' AND ? <> 'queued')) RETURNING *""",
             (status, json.dumps(result), output_tokens, settled_at, row["id"], status),
         ).fetchone()
+        if settled is not None and status in TERMINAL_STATES:
+            project_spend.settle_video(connection, settled)
     if settled is not None and status == "succeeded":
         try:
             await asyncio.to_thread(_record_charge, app.state.db, settled)

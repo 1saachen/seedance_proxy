@@ -312,6 +312,27 @@ test('a known task ID in an uncertain response prevents later POSTs', async (t) 
   assert.equal(fetch.mock.callCount(), 1);
 });
 
+test('project spend control rejects new video submission before it becomes uncertain', async (t) => {
+  const signal = new AbortController().signal;
+  const rejections = [
+    [403, 'project_inference_paused'], [429, 'project_budget_exceeded'], [503, 'project_budget_estimate_unavailable'],
+  ];
+  const fetch = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    assert.equal(path, taskPath);
+    assert.equal(options.method, 'POST');
+    const [status, code] = rejections.shift();
+    return json({ detail: { code } }, status);
+  });
+
+  for (const [status, code] of [...rejections]) {
+    const run = makeRun();
+    await assert.rejects(submitVideoRun(key, run, signal, () => {}), { status, code });
+    assert.equal(run.submissionUncertain, false);
+    assert.equal(run.taskId, undefined);
+  }
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
 test('aborting while submitting keeps the request safe to reconcile', async (t) => {
   const controller = new AbortController();
   const run = makeRun();

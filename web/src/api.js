@@ -72,6 +72,19 @@ export const customerApi = {
     typeof id === 'string' && /^stmt_[0-9a-f]{32}$/.test(id) ? `${customerPath}/billing/${id}/export.csv` : null,
 };
 
+export function projectSpendErrorMessage(code) {
+  switch (code) {
+    case 'project_inference_paused':
+      return '项目已停用新推理，请联系项目管理员。';
+    case 'project_budget_exceeded':
+      return '项目本月剩余额度不足，无法受理本次推理。';
+    case 'project_budget_estimate_unavailable':
+      return '暂时无法估算推理费用，请联系项目管理员。';
+    default:
+      return null;
+  }
+}
+
 export function requestErrorMessage(error) {
   switch (error.status) {
     case 400:

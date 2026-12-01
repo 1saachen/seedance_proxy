@@ -20,7 +20,7 @@ async function request(path, key, { body, idempotencyKey, signal } = {}) {
     signal,
   });
   if (!response.ok) {
-    const payload = response.status === 429 ? await response.json().catch(() => null) : null;
+    const payload = [403, 429, 503].includes(response.status) ? await response.json().catch(() => null) : null;
     const code = payload?.detail?.code;
     throw new ModelApiError(response.status, typeof code === 'string' ? code : null);
   }

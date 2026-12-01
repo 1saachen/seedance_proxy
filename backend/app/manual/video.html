@@ -685,6 +685,9 @@ def verify_callback(api_key, timestamp, event_id, signature, raw_body):
                 <tr><td><code>429 key_concurrency_exceeded</code></td><td>本业务 Key 的共享并发已满。视频任务、文本对话和图片生成共用上限。已有推理结束后再提交，重试同一请求沿用原幂等键。</td></tr>
                 <tr><td><code>429 key_rpm_exceeded</code></td><td>本业务 Key 已达最近 60 秒请求上限。按响应头 <code>Retry-After</code> 指定的秒数等待后重试。查询和素材操作也占用请求额度。</td></tr>
                 <tr><td><code>429 video_daily_limit</code></td><td>项目每日提交上限已达。默认每项目 5 次，北京时间自然日计算。</td></tr>
+                <tr><td><code>403 project_inference_paused</code></td><td>运营已暂停项目新推理。已受理的视频仍可查询或取消。</td></tr>
+                <tr><td><code>429 project_budget_exceeded</code></td><td>项目本月剩余推理预算不足。请联系运营核对已用金额和预留。</td></tr>
+                <tr><td><code>503 project_budget_estimate_unavailable</code></td><td>启用预算的项目有费用无法预估。检查是否启用了联网搜索或需要继承原素材比例，并联系运营核对。</td></tr>
                 <tr><td><code>502 video_status_unavailable</code>、<code>503 provider_unavailable</code></td><td>查询按退避策略重试。有任务 ID 时查已有任务。服务未配置时联系运营核对。</td></tr>
                 <tr><td><code>503 video_callback_unavailable</code></td><td>当前实例未开启回调投递。可省略 <code>callback_url</code>，通过查询接口跟踪任务。</td></tr>
               </tbody>

@@ -137,6 +137,9 @@ curl -fsS "$BASE_URL/v1/images/generations" \
                 <tr><td><code>422</code></td><td>从模型列表选择对应类型的 ID，核对 JSON 字段和值。</td></tr>
                 <tr><td><code>429 key_concurrency_exceeded</code></td><td>业务 Key 的共享并发已满。等待已有生成结束后重试。流式对话持续占用并发直到完成或断开。</td></tr>
                 <tr><td><code>429 key_rpm_exceeded</code></td><td>业务 Key 已达最近 60 秒的请求上限。按 <code>Retry-After</code> 指定的秒数等待后重试。</td></tr>
+                <tr><td><code>403 project_inference_paused</code></td><td>运营已暂停项目新推理。请联系运营确认恢复时间。</td></tr>
+                <tr><td><code>429 project_budget_exceeded</code></td><td>项目本月剩余推理预算不足。联系运营核对已用金额、预留和预算。</td></tr>
+                <tr><td><code>503 project_budget_estimate_unavailable</code></td><td>启用预算的项目有推理费用无法预估。请联系运营核对。</td></tr>
                 <tr><td><code>429 provider_rate_limited</code></td><td>模型供应商暂时限流。降低请求频率，等待后重试。</td></tr>
                 <tr><td><code>502</code> / <code>503</code></td><td>服务可能暂时不可用。图片重试继续使用原幂等键。</td></tr>
               </tbody>

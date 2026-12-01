@@ -10,7 +10,7 @@ import httpx
 from . import (
     accounts, admin_auth, admin_operations, asset_liveness, asset_presets, assets, billing, customer_billing,
     customer_tasks, developer_docs, general_billing, general_model_prices, general_models, key_limits, model_access,
-    model_api, provider_costs, statements, upload_registration, uploads, usage, usage_report, video_callbacks,
+    model_api, project_spend, provider_costs, statements, upload_registration, uploads, usage, usage_report, video_callbacks,
     video_task_management,
 )
 from .config import Settings
@@ -93,6 +93,7 @@ def create_app(
             billing.initialize(connection)
             general_model_prices.initialize(connection)
             general_billing.initialize(connection)
+            project_spend.initialize(connection)
             statements.initialize(connection)
             provider_costs.initialize(connection)
             uploads.initialize(connection)

@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from . import general_billing, key_limits
+from . import general_billing, key_limits, project_spend, spend_estimates
 from .accounts import (
     BusinessPrincipal, CurrentCustomer, authenticate_business_key, business_bearer, require_business_key,
 )
@@ -50,7 +50,11 @@ REQUEST_LIFETIME = key_limits.GENERAL_REQUEST_LIFETIME_SECONDS
 UPSTREAM_TIMEOUT = httpx.Timeout(90, connect=5)
 SHANGHAI = timezone(timedelta(hours=8))
 PRIVATE_HEADERS = {"Cache-Control": "no-store"}
-LIMIT_RESPONSES = {429: {"description": "The API Key concurrency limit or a request rate limit was reached"}}
+LIMIT_RESPONSES = {
+    403: {"description": "Project inference is paused"},
+    429: {"description": "Project budget, API Key concurrency limit, or request rate limit exceeded"},
+    503: {"description": "The model or a required project budget estimate is unavailable"},
+}
 Principal = Annotated[BusinessPrincipal, Depends(require_business_key)]
 IdempotencyHeader = Annotated[str | None, Header(alias="Idempotency-Key")]
 ModelType = Literal["text", "image"]
@@ -280,7 +284,7 @@ def _provider_headers(request: Request, *, stream: bool = False) -> dict[str, st
 
 def _reserve(
     database: Database, principal: BusinessPrincipal, kind: ModelType, model: str, upstream_model: str,
-    *, idempotency_key: str | None = None, fingerprint: str | None = None,
+    *, estimated_micros: int | None, idempotency_key: str | None = None, fingerprint: str | None = None,
 ) -> tuple[str, int, sqlite3.Row | None]:
     request_id = ("chatcmpl-" if kind == "text" else "img_") + uuid4().hex
     key_hash = _digest(idempotency_key) if idempotency_key is not None else None
@@ -303,6 +307,7 @@ def _reserve(
             if existing is not None:
                 return request_id, now, existing
         key_limits.enforce_concurrency(connection, principal.key_id)
+        project_spend.reserve(connection, principal.project_id, request_id, estimated_micros, now=now)
         connection.execute("""
             INSERT INTO general_model_calls (
                 id, project_id, key_id, modality, model, upstream_model, idempotency_hash, request_hash, status, created_at
@@ -335,7 +340,12 @@ def _finish(
             json.dumps(image_sizes, separators=(",", ":")) if image_sizes is not None else None,
             int(time.time()) if status == "succeeded" else None, request_id,
         )).fetchone()
-        if status == "succeeded" and settled is not None:
+        if settled is None:
+            return
+        if status == "failed":
+            project_spend.release(connection, request_id)
+        if status == "succeeded":
+            project_spend.settle_general(connection, settled)
             connection.execute("SAVEPOINT record_model_charge")
             try:
                 general_billing.record_call(connection, settled)
@@ -645,7 +655,13 @@ async def chat_completions(payload: ChatRequest, request: Request, principal: Pr
         parameters["stream_options"] = {"include_usage": True}
     database = request.app.state.db
     deadline = asyncio.get_running_loop().time() + REQUEST_LIFETIME
-    request_id, created, _ = await run_in_threadpool(_reserve, database, principal, "text", model, upstream_model)
+    estimate = spend_estimates.estimate_text(
+        upstream_model, max_tokens=payload.max_tokens, max_completion_tokens=payload.max_completion_tokens,
+        thinking_disabled=payload.thinking is not None and payload.thinking.type == "disabled",
+    )
+    request_id, created, _ = await run_in_threadpool(
+        _reserve, database, principal, "text", model, upstream_model, estimated_micros=estimate,
+    )
     envelope = _result_envelope(model, request_id, created, stream=payload.stream)
     async with _release_on_error(database, request_id):
         if payload.stream:
@@ -711,8 +727,10 @@ async def generate_image(
     headers = _provider_headers(request)
     database = request.app.state.db
     deadline = asyncio.get_running_loop().time() + REQUEST_LIFETIME
+    input_count = len(payload.image) if isinstance(payload.image, list) else int(payload.image is not None)
     request_id, created, existing = await run_in_threadpool(
         _reserve, database, principal, "image", model, upstream_model,
+        estimated_micros=spend_estimates.estimate_image(upstream_model, input_count, size=payload.size),
         idempotency_key=idempotency_key, fingerprint=fingerprint,
     )
     if existing is not None:

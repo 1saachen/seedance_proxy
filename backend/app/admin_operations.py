@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    accounts, billing, general_model_prices, key_limits, model_access, official_price_import, statements, usage,
+    accounts, billing, general_model_prices, key_limits, model_access, official_price_import, project_spend, statements, usage,
     volcengine_prices,
 )
 from .admin_auth import CurrentAdmin, record_audit
@@ -88,6 +88,13 @@ class ModelAccessChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     seedance_enabled: bool = Field(alias="seedanceEnabled", strict=True)
+
+
+class ProjectSpendChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    monthly_budget: str | None = Field(default=None, alias="monthlyBudget", pattern=r"^[0-9]{1,9}(\.[0-9]{1,6})?$")
+    paused: bool = Field(default=False, strict=True)
 
 
 def _error(status: int, code: str, message: str) -> HTTPException:
@@ -184,6 +191,56 @@ def update_project_model_access(
                 "before": {"seedanceEnabled": previous}, "after": {"seedanceEnabled": payload.seedance_enabled},
             })
     return {"seedanceEnabled": payload.seedance_enabled}
+
+
+def _spend_payload(snapshot: dict) -> dict:
+    def amount(micros: int | None) -> str | None:
+        if micros is None:
+            return None
+        yuan, fraction = divmod(micros, 1_000_000)
+        return f"{yuan}.{fraction:06d}"
+
+    return {
+        "paused": snapshot["paused"], "month": snapshot["month"],
+        "monthlyBudget": amount(snapshot["monthlyBudgetMicros"]),
+        "usedAmount": amount(snapshot["usedMicros"]), "reservedAmount": amount(snapshot["reservedMicros"]),
+        "unknownCount": snapshot["unknownCount"],
+    }
+
+
+@router.get("/projects/{project_id}/spend-controls")
+def project_spend_controls(project_id: str, request: Request, _: CurrentAdmin) -> dict:
+    with request.app.state.db.connect() as connection:
+        connection.execute("BEGIN")
+        _require_project(connection, project_id)
+        return _spend_payload(project_spend.snapshot(connection, project_id))
+
+
+@router.patch("/projects/{project_id}/spend-controls")
+def update_project_spend_controls(
+    project_id: str, payload: ProjectSpendChange, request: Request, admin: CurrentAdmin,
+) -> dict:
+    fields = payload.model_fields_set
+    if not fields:
+        raise _error(422, "invalid_request", "至少指定一项费用控制设置")
+    with request.app.state.db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        _require_project(connection, project_id)
+        previous = project_spend.snapshot(connection, project_id)
+        paused = payload.paused if "paused" in fields else previous["paused"]
+        budget = previous["monthlyBudgetMicros"]
+        if "monthly_budget" in fields:
+            budget = None if payload.monthly_budget is None else int(Decimal(payload.monthly_budget) * 1_000_000)
+        if (paused, budget) == (previous["paused"], previous["monthlyBudgetMicros"]):
+            return _spend_payload(previous)
+        project_spend.configure(connection, project_id, paused=paused, monthly_budget_micros=budget)
+        current = project_spend.snapshot(connection, project_id)
+        before, after = _spend_payload(previous), _spend_payload(current)
+        record_audit(connection, admin, "project.spend_controls.update", "project", project_id, {
+            "before": {field: before[field] for field in ("paused", "monthlyBudget")},
+            "after": {field: after[field] for field in ("paused", "monthlyBudget")},
+        })
+        return after
 
 
 @router.get("/projects/{project_id}/keys")
