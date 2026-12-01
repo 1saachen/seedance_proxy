@@ -70,6 +70,7 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         calls.append(request.headers["x-client-request-id"])
         assert sent["model"] == general_models.TEXT_MODELS[TEXT_MODEL]
         assert sent["messages"] == _chat()["messages"]
+        assert sent["top_p"] == 0
         return httpx.Response(200, json={
             "id": "ark-provider-private-id", "model": sent["model"], "private": ARK_KEY,
             "choices": [{"index": 0, "message": {"role": "assistant", "content": "A reply", "private": ARK_KEY},
@@ -91,7 +92,11 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         assert client.post(CHAT_PATH, headers=headers, json=_chat(
             max_tokens=16, max_completion_tokens=32,
         )).status_code == 422
-        result = client.post(CHAT_PATH, headers={**headers, "X-Client-Request-Id": "caller-controlled"}, json=_chat(max_tokens=16))
+        for invalid_top_p in (-0.01, 1.01):
+            assert client.post(CHAT_PATH, headers=headers, json=_chat(top_p=invalid_top_p)).status_code == 422
+        result = client.post(
+            CHAT_PATH, headers={**headers, "X-Client-Request-Id": "caller-controlled"}, json=_chat(max_tokens=16, top_p=0),
+        )
         assert result.status_code == 200, result.text
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {

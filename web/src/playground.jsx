@@ -10,7 +10,6 @@ import { formatDate, formatNumber, Status } from './workbench-format.jsx';
 import './playground.css';
 
 const ratios = ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'];
-const maxSeed = 2 ** 31 - 1;
 const selectableFiles = Object.values(mediaKinds).flatMap(({ extensions }) => extensions.map((ext) => `.${ext}`)).join(',');
 const modelLabels = {
   'doubao-seedance-2.5': 'Seedance 2.5',
@@ -302,18 +301,12 @@ function VideoToggle({ id, label, value, onChange }) {
 }
 
 function VideoAdvancedOptions({ settings, change, allowsOutputFormat }) {
-  const configured = Boolean(settings.watermark || settings.seed || (allowsOutputFormat && settings.outputFormat));
+  const configured = Boolean(settings.watermark || (allowsOutputFormat && settings.outputFormat));
   return (
-    <details className="experience-advanced" onInvalid={(event) => { event.currentTarget.open = true; }}>
+    <details className="experience-advanced">
       <summary><span>高级参数</span>{configured && <small>已设置</small>}</summary>
       <div className="playground-field-pair">
         <VideoToggle id="playground-watermark" label="水印" value={settings.watermark} onChange={(value) => change('watermark', value)} />
-        <div className="playground-field">
-          <label htmlFor="playground-seed">随机种子</label>
-          <input id="playground-seed" type="number" min={-1} max={maxSeed} value={settings.seed}
-            placeholder="模型默认" aria-describedby="playground-seed-note" onChange={(event) => change('seed', event.target.value)} />
-          <p className="playground-hint" id="playground-seed-note">-1 为随机，也可填写 0 至 2147483647。</p>
-        </div>
         {allowsOutputFormat && (
           <div className="playground-field">
             <label htmlFor="playground-output-format">输出格式</label>
@@ -382,7 +375,7 @@ function completedVideoMetadata({ id, task }) {
   if (['480p', '720p', '1080p', '4k'].includes(task?.resolution)) result.resolution = task.resolution;
   if (ratios.includes(task?.ratio)) result.ratio = task.ratio;
   if (['mp4', 'mov'].includes(task?.output_format)) result.output_format = task.output_format;
-  if (Number.isInteger(task?.seed) && task.seed >= -1 && task.seed <= maxSeed) result.seed = task.seed;
+  if (Number.isInteger(task?.seed) && task.seed >= -1 && task.seed <= 2 ** 31 - 1) result.seed = task.seed;
   for (const field of ['generate_audio', 'watermark']) {
     if (typeof task?.[field] === 'boolean') result[field] = task[field];
   }
@@ -478,8 +471,9 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const [media, setMedia] = useState([]);
   const [duration, setDuration] = useState('4');
   const [autoDuration, setAutoDuration] = useState(false);
+  const [referenceTaskType, setReferenceTaskType] = useState('reference');
   const [chosenResolution, setChosenResolution] = useState('480p');
-  const [settings, setSettings] = useState({ ratio: '', audio: '', watermark: '', seed: '', outputFormat: '' });
+  const [settings, setSettings] = useState({ ratio: '', audio: '', watermark: '', outputFormat: '' });
   const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
   const operation = useRef(null);
@@ -489,11 +483,16 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const model = models.find(({ id }) => id === chosenModel) ?? models[0];
   const resolutions = model?.resolutions ?? [];
   const resolution = chooseResolution(resolutions, chosenResolution);
+  const taskType = model?.supportsReferenceTaskTypes && media.some(({ kind }) => kind === 'Video') ? referenceTaskType : null;
+  const editingVideo = taskType === 'edit';
+  const adaptiveRatio = editingVideo || taskType === 'extend';
+  const useAutoDuration = autoDuration || editingVideo;
+  const ratio = adaptiveRatio ? 'adaptive' : settings.ratio;
   const manualSeconds = Number(duration);
-  const seconds = autoDuration ? -1 : manualSeconds;
+  const seconds = useAutoDuration ? -1 : manualSeconds;
   const mediaProblem = getMediaProblem(model, media);
   const ready = Boolean(videoKey && model && prompt.trim() && !mediaProblem &&
-    (autoDuration || (Number.isInteger(manualSeconds) && manualSeconds >= 4 && manualSeconds <= model.maxDuration)));
+    (useAutoDuration || (Number.isInteger(manualSeconds) && manualSeconds >= 4 && manualSeconds <= model.maxDuration)));
   const locked = busy || Boolean(job?.continuable);
 
   useEffect(() => () => operation.current?.abort(), [active]);
@@ -585,13 +584,13 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   function startVideo(event) {
     event.preventDefault();
     if (!ready || locked || operation.current) return;
-    const { ratio, audio, watermark, seed, outputFormat } = settings;
+    const { audio, watermark, outputFormat } = settings;
     const options = {
       ...(ratio && { ratio }),
       ...(audio && { generate_audio: audio === 'on' }),
       ...(watermark && { watermark: watermark === 'on' }),
-      ...(seed !== '' && { seed: Number(seed) }),
       ...(model.allowsOutputFormat && outputFormat && { output_format: outputFormat }),
+      ...(taskType && { omni_reference_task_type: taskType }),
     };
     const run = createVideoRun({ model: model.id, prompt: prompt.trim(), duration: seconds, resolution, media, options });
     current.current = run;
@@ -601,6 +600,11 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
 
   function changeOption(name, value) {
     setSettings((previous) => ({ ...previous, [name]: value }));
+  }
+
+  function changeMedia(next) {
+    if (!next.some(({ kind }) => kind === 'Video')) setReferenceTaskType('reference');
+    setMedia(next);
   }
 
   function endTracking() {
@@ -624,6 +628,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                   const next = models.find(({ id }) => id === event.target.value);
                   if (!next) return;
                   setChosenModel(next.id);
+                  if (!next.supportsReferenceTaskTypes) setReferenceTaskType('reference');
                   if (manualSeconds > next.maxDuration) setDuration(String(next.maxDuration));
                   setChosenResolution(chooseResolution(next.resolutions, resolution));
                 }}>
@@ -646,14 +651,33 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                 <textarea id="playground-prompt" required rows={5} maxLength={4000} value={prompt}
                   placeholder="描述画面、主体动作和镜头变化" onChange={(event) => setPrompt(event.target.value)} />
               </div>
+              <ReferenceFiles key={model?.id} selected={media} setSelected={changeMedia}
+                referenceLimits={model?.referenceLimits} mediaProblem={mediaProblem} />
+              {taskType && (
+                <div className="playground-field">
+                  <label htmlFor="playground-task-type">任务类型</label>
+                  <select id="playground-task-type" value={taskType} aria-describedby="playground-task-type-note"
+                    onChange={(event) => setReferenceTaskType(event.target.value)}>
+                    <option value="reference">参考生视频</option>
+                    <option value="edit">视频编辑</option>
+                    <option value="extend">视频延长</option>
+                  </select>
+                  <p className="playground-hint" id="playground-task-type-note">
+                    {editingVideo ? '待编辑视频需为 4–30 秒。生成时沿用原视频的比例和时长。'
+                      : adaptiveRatio ? '延长时沿用原视频的比例，可设置生成时长。'
+                        : '用参考素材生成新视频。编辑或延长原视频时，请选择对应的任务类型。'}
+                  </p>
+                </div>
+              )}
               <div className="playground-field-pair">
                 <div className="playground-field">
                   <label htmlFor="playground-duration">时长（秒）</label>
                   <input id="playground-duration" type="number" required min={4} max={model?.maxDuration}
-                    value={autoDuration ? '' : duration} disabled={!model || autoDuration} placeholder={autoDuration ? '由模型决定' : undefined}
+                    value={useAutoDuration ? '' : duration} disabled={!model || useAutoDuration} placeholder={useAutoDuration ? '由模型决定' : undefined}
                     onChange={(event) => setDuration(event.target.value)} />
                   <label className="playground-inline-check">
-                    <input type="checkbox" checked={autoDuration} onChange={(event) => setAutoDuration(event.target.checked)} />
+                    <input type="checkbox" checked={useAutoDuration} disabled={editingVideo}
+                      onChange={(event) => setAutoDuration(event.target.checked)} />
                     自动时长
                   </label>
                 </div>
@@ -668,15 +692,13 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
               <div className="playground-field-pair">
                 <div className="playground-field">
                   <label htmlFor="playground-ratio">画面比例</label>
-                  <select id="playground-ratio" value={settings.ratio} onChange={(event) => changeOption('ratio', event.target.value)}>
+                  <select id="playground-ratio" value={ratio} disabled={adaptiveRatio} onChange={(event) => changeOption('ratio', event.target.value)}>
                     <option value="">模型默认</option>
                     {ratios.map((ratio) => <option value={ratio} key={ratio}>{ratio === 'adaptive' ? '自适应' : ratio}</option>)}
                   </select>
                 </div>
                 <VideoToggle id="playground-audio" label="生成音频" value={settings.audio} onChange={(value) => changeOption('audio', value)} />
               </div>
-              <ReferenceFiles key={model?.id} selected={media} setSelected={setMedia}
-                referenceLimits={model?.referenceLimits} mediaProblem={mediaProblem} />
               <VideoAdvancedOptions settings={settings} change={changeOption} allowsOutputFormat={model?.allowsOutputFormat} />
               <div className="playground-submit">
                 <button className="button primary" disabled={!ready} type="submit">生成视频</button>

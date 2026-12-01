@@ -51,7 +51,7 @@ test('reports the RPM wait without replaying a blocked write or repeating comple
   assert.deepEqual(paths, expected.map(([path]) => path));
 });
 
-test('discovers live Seedance aliases and references staged images, videos and audio in the video request', async (t) => {
+test('discovers Seedance capabilities and submits staged media with an explicit reference task type', async (t) => {
   const controller = new AbortController();
   const steps = [];
   const media = [
@@ -97,6 +97,7 @@ test('discovers live Seedance aliases and references staged images, videos and a
         ],
         duration: 4,
         resolution: '480p',
+        omni_reference_task_type: 'reference',
       });
       return json({ id: taskId });
     }
@@ -107,9 +108,12 @@ test('discovers live Seedance aliases and references staged images, videos and a
 
   assert.deepEqual(await listVideoModels(key, controller.signal), [{
     id: model, maxDuration: 30, resolutions: ['480p', '720p', '1080p'],
-    audioOnly: true, allowsOutputFormat: true, referenceLimits: { Image: 9, Video: 3, Audio: 3 },
+    audioOnly: true, allowsOutputFormat: true, supportsReferenceTaskTypes: true,
+    referenceLimits: { Image: 9, Video: 3, Audio: 3 },
   }]);
-  const run = makeRun(media);
+  const run = createVideoRun({
+    model, prompt, duration: 4, resolution: '480p', media, options: { omni_reference_task_type: 'reference' },
+  });
   assert.equal(await submitVideoRun(key, run, controller.signal, (...args) => steps.push(args)), taskId);
   assert.equal((await getVideoTask(key, taskId, controller.signal)).usage.completion_tokens, 0);
   assert.deepEqual(steps.map(([step]) => step), [
@@ -142,11 +146,11 @@ test('discovers capabilities for the three additional video models and ignores m
   ] }));
   const baseline = {
     maxDuration: 15, resolutions: ['480p', '720p'], audioOnly: false, allowsOutputFormat: false,
-    referenceLimits: { Image: 9, Video: 3, Audio: 3 },
+    supportsReferenceTaskTypes: false, referenceLimits: { Image: 9, Video: 3, Audio: 3 },
   };
   assert.deepEqual(await listVideoModels(key), [
     {
-      ...baseline, id: flash, maxDuration: 30, audioOnly: true, allowsOutputFormat: true,
+      ...baseline, id: flash, maxDuration: 30, audioOnly: true, allowsOutputFormat: true, supportsReferenceTaskTypes: true,
       referenceLimits: { Image: 10, Video: 5, Audio: 5 },
     },
     { ...baseline, id: fast },
@@ -163,11 +167,11 @@ test('falls back for all known aliases advertised without capabilities and exclu
   t.mock.method(globalThis, 'fetch', async () => json({ data: advertised.map((id) => ({ id })) }));
   const baseline = {
     maxDuration: 15, resolutions: ['480p', '720p'], audioOnly: false, allowsOutputFormat: false,
-    referenceLimits: { Image: 9, Video: 3, Audio: 3 },
+    supportsReferenceTaskTypes: false, referenceLimits: { Image: 9, Video: 3, Audio: 3 },
   };
 
   assert.deepEqual(await listVideoModels(key), [
-    { ...baseline, id: flash, maxDuration: 30, audioOnly: true, allowsOutputFormat: true },
+    { ...baseline, id: flash, maxDuration: 30, audioOnly: true, allowsOutputFormat: true, supportsReferenceTaskTypes: true },
     { ...baseline, id: fast },
     { ...baseline, id: mini },
     { ...baseline, id: standard, resolutions: ['480p', '720p', '1080p'] },
@@ -176,7 +180,7 @@ test('falls back for all known aliases advertised without capabilities and exclu
   assert.deepEqual(await listVideoModels(key), []);
 });
 
-test('prefers the advertised output format capability over the model alias fallback', async (t) => {
+test('prefers the advertised format and reference-task capability over the model alias fallback', async (t) => {
   const video = {
     max_duration: 30, resolutions: ['480p', '720p'], audio_only: true, frame_ratio_adaptive: false,
     max_reference_images: 9, max_reference_videos: 3, max_reference_audios: 3,
@@ -185,6 +189,7 @@ test('prefers the advertised output format capability over the model alias fallb
 
   const [standard] = await listVideoModels(key);
   assert.equal(standard.allowsOutputFormat, false);
+  assert.equal(standard.supportsReferenceTaskTypes, false);
 });
 
 test('rejects a malformed capability response for an advertised video model', async (t) => {
@@ -217,7 +222,10 @@ test('discovers and submits the 4K resolution using the canonical API value', as
   const [standard] = await listVideoModels(key);
   assert.deepEqual(standard.resolutions, ['480p', '720p', '1080p', '4k']);
   assert.equal(standard.allowsOutputFormat, true);
-  const run = createVideoRun({ model: standard.id, prompt, duration: 4, resolution: '4k', media: [] });
+  const run = createVideoRun({
+    model: standard.id, prompt, duration: 4, resolution: '4k', media: [],
+    options: { omni_reference_task_type: 'unknown' },
+  });
   assert.equal(await submitVideoRun(key, run, new AbortController().signal, () => {}), taskId);
 });
 
@@ -249,11 +257,15 @@ test('resumes a registered local reference after a failed asset status read with
 
 test('reconciliation after a lost submission reuses the original body and idempotency key', async (t) => {
   const controller = new AbortController();
+  const media = [{ kind: 'Video', file: new File(['fixture'], 'video.mp4', { type: 'video/mp4' }) }];
   const options = {
-    ratio: '9:16', generate_audio: false, watermark: false, seed: 0, output_format: 'mov',
+    ratio: 'adaptive', generate_audio: false, watermark: false, seed: 0, output_format: 'mov',
+    omni_reference_task_type: 'edit',
     model: 'unexpected-model', callback_url: 'https://example.com/unused',
   };
-  const run = createVideoRun({ model, prompt, duration: -1, resolution: '720p', media: [], options });
+  const run = createVideoRun({ model, prompt, duration: -1, resolution: '720p', media, options });
+  run.groupId = groupId;
+  run.media[0].reference = `asset://${assetId(1)}`;
   options.seed = 12;
   let attempts = 0;
   const fetch = t.mock.method(globalThis, 'fetch', async (path) => {
@@ -266,6 +278,7 @@ test('reconciliation after a lost submission reuses the original body and idempo
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(run.submissionUncertain, true);
   options.ratio = '16:9';
+  options.omni_reference_task_type = 'extend';
   options.watermark = true;
   await assert.rejects(submitVideoRun(key, run, controller.signal, () => {}), { status: 401 });
   assert.equal(run.submissionUncertain, true);
@@ -273,8 +286,11 @@ test('reconciliation after a lost submission reuses the original body and idempo
   assert.equal(run.submissionUncertain, false);
   const submits = fetch.mock.calls.map(({ arguments: [, options] }) => options);
   assert.deepEqual(JSON.parse(submits[0].body), {
-    model, content: [{ type: 'text', text: prompt }], duration: -1, resolution: '720p',
-    ratio: '9:16', generate_audio: false, watermark: false, seed: 0, output_format: 'mov',
+    model, duration: -1, resolution: '720p',
+    content: [{ type: 'text', text: prompt },
+      { type: 'video_url', video_url: { url: `asset://${assetId(1)}` }, role: 'reference_video' }],
+    ratio: 'adaptive', generate_audio: false, watermark: false, seed: 0, output_format: 'mov',
+    omni_reference_task_type: 'edit',
   });
   for (const options of submits) {
     assert.equal(options.headers['Idempotency-Key'], run.requestId);

@@ -38,11 +38,11 @@ function TextSettings({ settings, onChange }) {
   return (
     <div className="model-advanced-fields">
       <div className="model-advanced-field">
-        <label htmlFor="model-max-tokens">输出 Token 上限</label>
+        <label htmlFor="model-max-tokens">回答 Token 上限</label>
         <input id="model-max-tokens" type="number" min={1} max={65536} value={settings.maxTokens}
           aria-describedby="model-max-tokens-hint" placeholder="模型默认值"
           onChange={(event) => onChange('maxTokens', event.target.value)} />
-        <small id="model-max-tokens-hint" className="model-field-hint">1–65536 的整数，例如 2048。</small>
+        <small id="model-max-tokens-hint" className="model-field-hint">Rich 支持 1–65,536 的整数，默认 4,096。只限制回答长度，思考内容另计。</small>
       </div>
       <div className="model-advanced-field">
         <label htmlFor="model-temperature">温度（Temperature）</label>
@@ -56,7 +56,7 @@ function TextSettings({ settings, onChange }) {
         <input id="model-top-p" type="number" min={0} max={1} step="any" value={settings.topP}
           aria-describedby="model-top-p-hint" placeholder="模型默认值"
           onChange={(event) => onChange('topP', event.target.value)} />
-        <small id="model-top-p-hint" className="model-field-hint">大于 0 且不超过 1，例如 0.9。值越高，输出通常更多样。</small>
+        <small id="model-top-p-hint" className="model-field-hint">0–1，例如 0.9。值越高，输出通常更多样。</small>
       </div>
       <div className="model-advanced-field">
         <label htmlFor="model-thinking">思考模式</label>
@@ -72,6 +72,10 @@ function TextSettings({ settings, onChange }) {
 
 function ImageSettings({ model, settings, onChange }) {
   const limits = imageSizeLimits(model);
+  const defaultFormat = {
+    'doubao-seedream-5.5': 'PNG',
+    'doubao-seedream-5.0-pro': 'JPEG',
+  }[model];
 
   return (
     <div className="model-advanced-fields">
@@ -85,7 +89,7 @@ function ImageSettings({ model, settings, onChange }) {
       <div className="model-advanced-field">
         <label htmlFor="model-image-size">图片尺寸</label>
         <select id="model-image-size" value={settings.size} onChange={(event) => onChange('size', event.target.value)}>
-          <option value="">模型默认</option>
+          <option value="">{limits ? '模型默认（2K）' : '模型默认'}</option>
           <option value="1K">1K</option>
           <option value="1.5K">1.5K</option>
           <option value="2K">2K</option>
@@ -107,7 +111,7 @@ function ImageSettings({ model, settings, onChange }) {
       <div className="model-advanced-field">
         <label htmlFor="model-image-format">输出格式</label>
         <select id="model-image-format" value={settings.outputFormat} onChange={(event) => onChange('outputFormat', event.target.value)}>
-          <option value="">模型默认</option>
+          <option value="">{defaultFormat ? '模型默认（' + defaultFormat + '）' : '模型默认'}</option>
           <option value="png">PNG</option>
           <option value="jpeg">JPEG</option>
         </select>
@@ -115,7 +119,7 @@ function ImageSettings({ model, settings, onChange }) {
       <div className="model-advanced-field">
         <label htmlFor="model-watermark">水印</label>
         <select id="model-watermark" value={settings.watermark} onChange={(event) => onChange('watermark', event.target.value)}>
-          <option value="">模型默认</option>
+          <option value="">{limits ? '模型默认（添加）' : '模型默认'}</option>
           <option value="true">添加</option>
           <option value="false">关闭</option>
         </select>
@@ -248,11 +252,6 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
     const reference = imageMode && imageUrl.trim() ? httpsImageUrl(imageUrl.trim()) : null;
     if (imageMode && imageUrl.trim() && !reference) {
       setError('请输入公开的 HTTPS 参考图地址。');
-      advanced.current.open = true;
-      return;
-    }
-    if (!imageMode && topP !== '' && Number(topP) <= 0) {
-      setError('采样概率（Top P）需大于 0，且不超过 1。');
       advanced.current.open = true;
       return;
     }

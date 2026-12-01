@@ -15,7 +15,9 @@ const legacyVideoModels = {
 };
 const videoOptionTypes = {
   ratio: 'string', generate_audio: 'boolean', watermark: 'boolean', seed: 'number', output_format: 'string',
+  omni_reference_task_type: 'string',
 };
+const referenceTaskTypes = new Set(['reference', 'edit', 'extend']);
 
 export const mediaKinds = {
   Image: { label: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff'], mib: 30 },
@@ -93,23 +95,27 @@ function readVideoModel(id, video) {
     // Keep conservative limits for aliases advertised by servers without capability metadata.
     if (!legacy) return null;
     return {
-      id, ...legacy, resolutions: [...legacy.resolutions], referenceLimits: { Image: 9, Video: 3, Audio: 3 },
+      id, ...legacy, resolutions: [...legacy.resolutions], supportsReferenceTaskTypes: legacy.allowsOutputFormat,
+      referenceLimits: { Image: 9, Video: 3, Audio: 3 },
     };
   }
   const {
     max_duration: maxDuration, resolutions, audio_only: audioOnly,
-    frame_ratio_adaptive: allowsOutputFormat = legacy?.allowsOutputFormat ?? false,
+    frame_ratio_adaptive: adaptiveFrameRatio = legacy?.allowsOutputFormat ?? false,
   } = video ?? {};
   const referenceLimits = {
     Image: video?.max_reference_images, Video: video?.max_reference_videos, Audio: video?.max_reference_audios,
   };
-  if (!Number.isSafeInteger(maxDuration) || maxDuration < 4 || typeof audioOnly !== 'boolean' || typeof allowsOutputFormat !== 'boolean' ||
+  if (!Number.isSafeInteger(maxDuration) || maxDuration < 4 || typeof audioOnly !== 'boolean' || typeof adaptiveFrameRatio !== 'boolean' ||
     !Array.isArray(resolutions) || !resolutions.length ||
     !resolutions.every((resolution) => typeof resolution === 'string' && /^(?:[1-9]\d{2,3}p|4k)$/.test(resolution)) ||
     !Object.values(referenceLimits).every((limit) => Number.isSafeInteger(limit) && limit >= 0)) {
     throw new VideoApiError('invalid_response');
   }
-  return { id, maxDuration, resolutions: [...new Set(resolutions)], audioOnly, allowsOutputFormat, referenceLimits };
+  return {
+    id, maxDuration, resolutions: [...new Set(resolutions)], audioOnly,
+    allowsOutputFormat: adaptiveFrameRatio, supportsReferenceTaskTypes: adaptiveFrameRatio, referenceLimits,
+  };
 }
 
 export async function listVideoModels(key, signal) {
@@ -138,6 +144,7 @@ export function createVideoRun({ model, prompt, duration, resolution, media, opt
     if (!options || !Object.hasOwn(options, field)) continue;
     const value = options[field];
     if (typeof value !== type || (field === 'seed' && !Number.isSafeInteger(value))) continue;
+    if (field === 'omni_reference_task_type' && !referenceTaskTypes.has(value)) continue;
     requestOptions[field] = value;
   }
   return {

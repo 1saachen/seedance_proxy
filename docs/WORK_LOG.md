@@ -2,6 +2,14 @@
 
 按北京时间倒序记录。排期和验收标准见 [工作计划](WORK_PLAN.md)。每次记录注明任务、实际交付、验证证据与剩余事项。排期目标和计划能力由工作计划维护。
 
+## 2026 年 12 月 1 日
+
+### 模型参数文档核对与真实验收
+
+- 对照方舟文档允许 Top P 为 0–1，并把 `max_tokens` 标明为回答长度及 Rich 的 65,536 上限。图片显示各模型的默认尺寸、文件格式和水印。Seedance 2.5 系列有参考视频时可指定参考生成、编辑或延长，编辑锁定自动时长，编辑和延长锁定自适应比例。视频体验撤下随机种子输入，接口保留兼容字段。 [方舟对话 API](https://docs.volcengine.com/docs/ark/chat-api?lang=zh) · [图片 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) · [视频 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
+- 使用 Rich 测试站接入点直接验证九款模型。两款文本均接受 Top P 为 0，分别验证思考关闭和开启。5.5 验证指定尺寸 PNG，5.0 Pro 验证自定义尺寸 JPEG 以及另一张官方参考图的 1K PNG。5.0 Pro 首笔参考图请求超时，保留原结果为未知，随后用不同请求验证。五款 Seedance 均生成 4 秒 480p 视频，2.5 系列返回 MOV，2.0 系列返回 MP4，查询返回比例、时长和音频设置与请求一致。高分辨率、长时长和参考视频任务联动通过官方文档及模拟验证。
+- 36 项后端专项测试、37 项前端测试及生产构建通过。Chromium 在桌面和窄屏验收文本范围、图片自定义尺寸、视频任务限制和请求字段。
+
 ## 2026 年 11 月 30 日
 
 ### RP-209 文本和图片月度账单

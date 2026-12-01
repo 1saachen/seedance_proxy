@@ -362,7 +362,7 @@ else:
                 <tr><td><code>resolution</code></td><td>字符串</td><td>按模型选择 <code>480p</code>、<code>720p</code>、<code>1080p</code> 或 <code>4k</code>。常规任务默认 <code>720p</code>。Draft 有单独的档位限制。</td></tr>
                 <tr><td><code>ratio</code></td><td>字符串</td><td><code>16:9</code>、<code>4:3</code>、<code>1:1</code>、<code>3:4</code>、<code>9:16</code>、<code>21:9</code> 或 <code>adaptive</code>。2.5 系列的首尾帧、编辑和延长按输入适配比例。</td></tr>
                 <tr><td><code>duration</code></td><td>整数</td><td>输出时长（秒）。填 <code>-1</code> 由方舟选择。2.5 系列编辑设为 <code>-1</code>。</td></tr>
-                <tr><td><code>seed</code></td><td>整数</td><td><code>-1</code> 随机取值，也可填写 0–2147483647。使用相同种子可以减少随机变化。</td></tr>
+                <tr><td><code>seed</code></td><td>整数</td><td>兼容字段，接受 <code>-1</code> 或 0–2147483647。能否控制生成结果取决于方舟模型。</td></tr>
                 <tr><td><code>generate_audio</code></td><td>布尔</td><td>设置生成的视频是否带同步音频。</td></tr>
                 <tr><td><code>return_last_frame</code></td><td>布尔</td><td>开启后可从结果的 <code>content.last_frame_url</code> 取得尾帧。</td></tr>
                 <tr><td><code>watermark</code></td><td>布尔</td><td>控制输出视频是否带水印。</td></tr>
