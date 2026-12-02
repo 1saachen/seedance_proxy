@@ -98,8 +98,8 @@ def _username(raw: str) -> str:
 
 def _password_bytes(password: SecretStr) -> bytes:
     value = password.get_secret_value()
-    if not 12 <= len(value) <= 128:
-        raise ValueError("Password must be 12–128 characters")
+    if not 9 <= len(value) <= 128:
+        raise ValueError("Password must be 9–128 characters")
     try:
         return value.encode("utf-8")
     except UnicodeError as error:

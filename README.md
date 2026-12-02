@@ -38,7 +38,7 @@ pnpm dev
 .\.venv\Scripts\python.exe -B -m app.admin_cli --database .\data\seedance.sqlite create-admin operator
 ```
 
-使用 `--database` 指向后端实例的 SQLite 文件。如果实例设置了 `SEEDANCE_DATABASE_PATH`，使用对应路径。管理员名称支持 3 至 64 个字符，以字母或数字起头，后续可用字母、数字、点、下划线、`@` 和连字符。密码须为 12 至 128 个字符。管理会话在 8 小时后过期。
+使用 `--database` 指向后端实例的 SQLite 文件。如果实例设置了 `SEEDANCE_DATABASE_PATH`，使用对应路径。管理员名称支持 3 至 64 个字符，以字母或数字起头，后续可用字母、数字、点、下划线、`@` 和连字符。管理员密码须为 9 至 128 个字符。管理会话在 8 小时后过期。
 
 部署时将 `/admin/` 静态入口和 `/api/admin/*` 后端接口放在同一 HTTPS 域名。启用 `SEEDANCE_COOKIE_SECURE=true`，仅信任网关转发的客户端地址，网关访问日志应省略管理请求查询参数。
 

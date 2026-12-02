@@ -184,18 +184,22 @@ def test_offline_admin_creation_validates_the_password_and_preserves_existing_ac
     mismatched = iter((PASSWORD, "different-synthetic-passphrase"))
     monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: next(mismatched))
     assert admin_cli.main() == 1
-    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: "too-short")
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: "x" * 8)
     assert admin_cli.main() == 1
-    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: PASSWORD)
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: "x" * 129)
+    assert admin_cli.main() == 1
+    minimum_password = "fixture-9"
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: minimum_password)
     assert admin_cli.main() == 0
     monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: "different-synthetic-passphrase")
     assert admin_cli.main() == 1
     out, err = capsys.readouterr()
     assert "Created administrator operator." in out
-    assert "Passwords do not match" in err and "12–128" in err and "already exists" in err
-    assert PASSWORD not in out + err and "different-synthetic-passphrase" not in out + err
+    assert "Passwords do not match" in err and "9–128" in err and "already exists" in err
+    for password in (PASSWORD, minimum_password, "different-synthetic-passphrase"):
+        assert password not in out + err
     with _client(path) as client:
-        assert _login(client).status_code == 200
+        assert _login(client, password=minimum_password).status_code == 200
         assert _login(client, password="different-synthetic-passphrase").status_code == 401
         audit = client.get(f"{ADMIN_PATH}/audit").json()
         assert [item["action"] for item in audit["items"]].count("admin.created") == 1
