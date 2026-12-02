@@ -9,9 +9,9 @@ from . import billing, general_model_prices, volcengine_prices
 
 
 PriceScope = Literal["all", "video", "text", "image"]
-PriceRelation = Literal["before", "exact", "after"]
 MAX_PLATFORM_PAYABLE_BPS = 100_000
 VIDEO_PRICE_CONDITIONS = {
+    "active": "AND effective_at <= ? ORDER BY effective_at DESC LIMIT 1",
     "before": "AND effective_at < ? ORDER BY effective_at DESC LIMIT 1",
     "exact": "AND effective_at = ?",
     "after": "AND effective_at > ? ORDER BY effective_at LIMIT 1",
@@ -26,13 +26,17 @@ class PriceOutOfRangeError(ValueError):
     """Applying the selected percentage would exceed the supported unit price."""
 
 
+class InvalidPriceModelError(ValueError):
+    """The selected model does not belong to the requested pricing scope."""
+
+
 def _effective_iso(seconds: int) -> str:
     timestamp = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=seconds)
     return timestamp.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _price_version(
-    connection: sqlite3.Connection, tier: dict, effective_at: int, relation: PriceRelation,
+    connection: sqlite3.Connection, tier: dict, effective_at: int, relation: general_model_prices.PriceRelation,
 ) -> sqlite3.Row | None:
     if tier["kind"] != "video":
         return general_model_prices.find_version(
@@ -103,10 +107,7 @@ def _general_tiers(kind: Literal["text", "image"]) -> list[tuple[dict, int]]:
     return tiers
 
 
-def preview(
-    connection: sqlite3.Connection, effective_at: int, models: dict[str, tuple[str, tuple[str, ...]]],
-    *, kind: PriceScope = "video", payable_bps: int = billing.BASIS_POINTS,
-) -> dict:
+def _catalog_tiers(models: dict[str, tuple[str, tuple[str, ...]]], kind: PriceScope) -> list[tuple[dict, int]]:
     tiers = []
     if kind in {"all", "video"}:
         tiers.extend(_video_tiers(models))
@@ -116,6 +117,27 @@ def preview(
         tiers.extend(_general_tiers("image"))
     if any(type(price) is not int or not 0 <= price <= billing.MAX_UNIT_PRICE for _, price in tiers):
         raise CatalogIncompleteError
+    return tiers
+
+
+def catalog(connection: sqlite3.Connection, as_of: int, models: dict[str, tuple[str, tuple[str, ...]]]) -> dict:
+    items = []
+    for tier, official_price in _catalog_tiers(models, "all"):
+        active = _price_version(connection, tier, as_of, "active")
+        future = _price_version(connection, tier, as_of, "after")
+        items.append({
+            **tier, "officialUnitPrice": _yuan(official_price),
+            "unitPrice": _yuan(active["unit_price_micros"]) if active is not None else None,
+            "nextEffectiveAt": future["effectiveAt"] if future is not None else None,
+        })
+    return {"items": items, "verifiedOn": volcengine_prices.VERIFIED_ON, "sourceUrl": volcengine_prices.SOURCE_URL}
+
+
+def preview(
+    connection: sqlite3.Connection, effective_at: int, models: dict[str, tuple[str, tuple[str, ...]]],
+    *, kind: PriceScope = "video", payable_bps: int = billing.BASIS_POINTS, upstream_model: str | None = None,
+) -> dict:
+    tiers = _catalog_tiers(models, kind)
 
     payload = {
         "version": volcengine_prices.SNAPSHOT_VERSION,
@@ -125,6 +147,11 @@ def preview(
         "kind": kind,
         "payableBps": payable_bps,
     }
+    if upstream_model is not None:
+        tiers = [(tier, price) for tier, price in tiers if tier["upstreamModel"] == upstream_model]
+        if not tiers:
+            raise InvalidPriceModelError
+        payload["upstreamModel"] = upstream_model
     source = source_label(payable_bps)
     state = []
     items = []

@@ -1,15 +1,17 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 import sqlite3
 
 import pytest
 
-from app import admin_auth, billing, statements, volcengine_prices
+from app import admin_auth, admin_operations, billing, general_model_prices, statements, volcengine_prices
 from test_admin_operations import _client, _create_project, _customer_key, _login_admin
 
 
 PRICE_LIST = "/api/admin/prices"
 PRICES = PRICE_LIST + "/volcengine"
+CATALOG = PRICE_LIST + "/catalog"
 AUDIT = "/api/admin/audit"
 VERIFIED_START = datetime.fromisoformat(volcengine_prices.VERIFIED_ON).replace(tzinfo=statements.BEIJING)
 EFFECTIVE = (VERIFIED_START + timedelta(days=4)).isoformat()
@@ -176,8 +178,13 @@ def test_preview_is_stale_after_a_new_future_price_is_scheduled(operator):
     assert _count_prices(client) == 1 and _import_audits(client) == []
 
 
-@pytest.mark.parametrize("failed_table", ["video_prices", "general_model_prices", "admin_audit"])
-def test_import_rolls_back_if_any_price_or_the_audit_fails(operator, failed_table):
+@pytest.mark.parametrize(("failed_table", "scope"), [
+    ("video_prices", {"kind": "all"}),
+    ("general_model_prices", {"kind": "all"}),
+    ("admin_audit", {"kind": "all"}),
+    ("admin_audit", {"kind": "image", "upstreamModel": IMAGE_TIER[1]}),
+])
+def test_import_rolls_back_if_any_price_or_the_audit_fails(operator, failed_table, scope):
     client, csrf = operator
     trigger_sql = {
         "video_prices": """
@@ -193,12 +200,12 @@ def test_import_rolls_back_if_any_price_or_the_audit_fails(operator, failed_tabl
             WHEN NEW.action = 'billing.price.import' BEGIN SELECT RAISE(ABORT, 'synthetic import failure'); END
         """,
     }
-    preview = _preview(client, kind="all").json()
+    preview = _preview(client, **scope).json()
     with client.app.state.db.connect() as connection:
         connection.execute(trigger_sql[failed_table])
 
     with pytest.raises(sqlite3.IntegrityError, match="synthetic import failure"):
-        _apply(client, csrf, preview, kind="all")
+        _apply(client, csrf, preview, **scope)
     assert _count_prices(client) == 0 and _import_audits(client) == []
     assert client.get(PRICE_LIST, params={"kind": "text"}).json()["total"] == 0
     assert client.get(PRICE_LIST, params={"kind": "image"}).json()["total"] == 0
@@ -206,6 +213,7 @@ def test_import_rolls_back_if_any_price_or_the_audit_fails(operator, failed_tabl
 
 def test_import_requires_admin_csrf_complete_catalog_and_verified_date(tmp_path, monkeypatch):
     with _client(tmp_path / "official-prices-auth.sqlite") as client:
+        assert client.get(CATALOG).status_code == 401
         assert _preview(client).status_code == 401
         assert _apply(client, {}, {"previewToken": "0" * 64}).status_code == 401
         csrf = _login_admin(client)
@@ -219,7 +227,7 @@ def test_import_requires_admin_csrf_complete_catalog_and_verified_date(tmp_path,
         assert _preview(client, "2026-12-01T00:00:00").json()["detail"]["code"] == "invalid_effective_at"
 
         project = _create_project(client, csrf, "price-import-test@example.com")
-        _customer_key(client, project["email"])
+        key = _customer_key(client, project["email"])
         incomplete = dict(volcengine_prices.PUBLIC_PRICES)
         del incomplete[MAIN_TIER]
         monkeypatch.setattr(volcengine_prices, "PUBLIC_PRICES", incomplete)
@@ -229,6 +237,7 @@ def test_import_requires_admin_csrf_complete_catalog_and_verified_date(tmp_path,
 
         client.cookies.delete(admin_auth.SESSION_COOKIE)
         assert client.get("/api/customer/me").status_code == 200
+        assert client.get(CATALOG, headers={"Authorization": f"Bearer {key['secret']}"}).status_code == 401
         assert _preview(client).status_code == 401
         assert _apply(client, csrf, preview).status_code == 401
 
@@ -237,6 +246,94 @@ def _general_tier(preview, key):
     return next(
         item for item in preview["items"] if (item["kind"], item["upstreamModel"], item.get("meter")) == key
     )
+
+
+def test_catalog_lists_every_tier_even_before_a_platform_price_is_configured(operator, monkeypatch):
+    client, _ = operator
+
+    class CatalogClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(EFFECTIVE).astimezone(tz)
+
+    monkeypatch.setattr(admin_operations, "datetime", CatalogClock)
+    result = client.get(CATALOG)
+    assert result.status_code == 200, result.text
+    items = result.json()["items"]
+    assert len(items) == 41 and len({item["upstreamModel"] for item in items}) == 9
+    assert all(item["label"] and item["unitPrice"] is None and item["nextEffectiveAt"] is None for item in items)
+    video = {
+        (item["upstreamModel"], item["resolution"], item["containsVideoInput"]): (item["officialUnitPrice"], item["unit"])
+        for item in items if item["kind"] == "video"
+    }
+    general = {
+        (item["kind"], item["upstreamModel"], item["meter"]): (item["officialUnitPrice"], item["unit"])
+        for item in items if item["kind"] in ("text", "image") and item["meterLabel"]
+    }
+    assert video.keys() == volcengine_prices.PUBLIC_PRICES.keys()
+    assert general.keys() == volcengine_prices.GENERAL_PRICES.keys()
+    assert video[MAIN_TIER] == ("70.000000", "million_tokens")
+    assert general[TEXT_TIER] == ("1.200000", "million_tokens")
+    assert general[IMAGE_TIER] == ("0.050000", "image")
+
+    upcoming = _utc_iso(datetime.fromisoformat(FUTURE))
+    _price(client, MAIN_TIER, 1_000_000, 0)
+    _price(client, MAIN_TIER, 2_400_000, _timestamp(EFFECTIVE))
+    _price(client, MAIN_TIER, 3_000_000, _timestamp(upcoming))
+    with client.app.state.db.connect() as connection:
+        for (kind, model, meter), price, effective_at in [
+            (TEXT_TIER, 0, _timestamp(EFFECTIVE)), (IMAGE_TIER, 500_000, _timestamp(upcoming)),
+        ]:
+            general_model_prices.add_price(
+                connection, kind=kind, upstream_model=model, meter=meter,
+                unit_price_micros=price, effective_at=effective_at, source="Synthetic catalog test",
+            )
+    catalog = client.get(CATALOG).json()
+    current_video = _tier(catalog)
+    scheduled_image = _general_tier(catalog, IMAGE_TIER)
+    assert (current_video["unitPrice"], current_video["nextEffectiveAt"]) == ("2.400000", upcoming)
+    assert (scheduled_image["unitPrice"], scheduled_image["nextEffectiveAt"]) == (None, upcoming)
+    assert _general_tier(catalog, TEXT_TIER)["unitPrice"] == "0.000000"
+
+
+@pytest.mark.parametrize(("kind", "model", "count"), [
+    ("all", TEXT_TIER[1], 3), ("image", IMAGE_TIER[1], 4), ("video", MAIN_MODEL, 8),
+])
+def test_single_model_import_changes_only_selected_tiers_and_replays_once(operator, kind, model, count):
+    client, csrf = operator
+    options = {"kind": kind, "upstreamModel": model, "payableBps": 5_000}
+    response = _preview(client, **options)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert preview["upstreamModel"] == model and len(preview["items"]) == count
+    assert {item["upstreamModel"] for item in preview["items"]} == {model}
+    assert all(Decimal(item["unitPrice"]) * 2 == Decimal(item["officialUnitPrice"]) for item in preview["items"])
+    assert _apply(client, {}, preview, **options).status_code == 403
+    assert _apply(client, csrf, preview, kind=kind, payableBps=5_000).status_code == 409
+    assert _apply(client, csrf, preview, **options).json() == {"createdCount": count, "skippedCount": 0}
+    assert _apply(client, csrf, preview, **options).json() == {"createdCount": 0, "skippedCount": count}
+    versions = [
+        row for modality in ("text", "image", "video")
+        for row in client.get(PRICE_LIST, params={"kind": modality}).json()["items"]
+    ]
+    assert len(versions) == count and all(row["upstreamModel"] == model for row in versions)
+    assert sorted(row["unitPrice"] for row in versions) == sorted(item["unitPrice"] for item in preview["items"])
+    audits = _import_audits(client)
+    assert len(audits) == 1 and audits[0]["details"]["upstreamModel"] == model
+
+
+def test_single_model_selection_must_match_the_modality_and_preview_token(operator):
+    client, csrf = operator
+    scope = {"kind": "text", "upstreamModel": TEXT_TIER[1]}
+    preview = _preview(client, **scope).json()
+    for invalid in (
+        {"kind": "all", "upstreamModel": "unknown-model"}, {"kind": "image", "upstreamModel": TEXT_TIER[1]},
+    ):
+        for response in (_preview(client, **invalid), _apply(client, csrf, preview, **invalid)):
+            assert response.status_code == 422 and response.json()["detail"]["code"] == "invalid_price_model"
+    changed = _apply(client, csrf, preview, kind="text", upstreamModel="doubao-seed-2-1-lite-260915")
+    assert changed.status_code == 409 and changed.json()["detail"]["code"] == "official_price_preview_stale"
+    assert client.get(PRICE_LIST, params={"kind": "text"}).json()["total"] == 0 and _import_audits(client) == []
 
 
 def test_whole_catalog_preview_applies_platform_rate_without_mixing_units(operator):

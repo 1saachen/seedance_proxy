@@ -146,6 +146,28 @@ test('a stale official price preview requires a fresh review and does not replay
   assert.equal(fetch.mock.callCount(), 1);
 });
 
+test('administrator can read the catalog and preview and apply prices for just one model', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const signal = new AbortController().signal;
+  const model = { kind: 'image', upstreamModel: 'example-model', payableBps: 6500 };
+  const effectiveAt = '2026-12-02T08:00:00+08:00';
+  const confirmation = { ...model, effectiveAt, previewToken: 'fixture-preview-token' };
+  await adminApi.priceCatalog(signal);
+  await adminApi.previewVolcenginePrices(effectiveAt, model, signal);
+  await adminApi.applyVolcenginePrices(confirmation, 'fixture-csrf');
+
+  const [[catalogPath, read], [previewPath], [applyPath, write]] = fetch.mock.calls.map(call => call.arguments);
+  assert.equal(catalogPath, '/api/admin/prices/catalog');
+  assert.equal(read.method, 'GET');
+  assert.equal(read.signal, signal);
+  assert.equal(read.credentials, 'same-origin');
+  const query = new URL(previewPath, 'https://example.test').searchParams;
+  assert.deepEqual(Object.fromEntries(query), { effectiveAt, ...model, payableBps: '6500' });
+  assert.equal(applyPath, '/api/admin/prices/volcengine/apply');
+  assert.equal(write.headers['X-CSRF-Token'], 'fixture-csrf');
+  assert.deepEqual(JSON.parse(write.body), confirmation);
+});
+
 test('admin reads model prices by modality and writes nonvideo meter prices with CSRF', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
   const price = {

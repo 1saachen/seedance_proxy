@@ -63,10 +63,14 @@ export const adminApi = {
   terms: (id, signal) => request(projectPath(id) + '/billing-terms', { signal }),
   createTerms: (id, body, csrfToken) => request(projectPath(id) + '/billing-terms', { method: 'POST', body, csrfToken }),
   prices: (kind, page, signal) => query('/prices', { kind, page, pageSize: 25 }, signal),
+  priceCatalog: (signal) => request('/prices/catalog', { signal }),
   createPrice: (body, csrfToken) => request('/prices', { method: 'POST', body, csrfToken }),
   createGeneralPrice: (body, csrfToken) => request('/prices/general', { method: 'POST', body, csrfToken }),
-  previewVolcenginePrices: (effectiveAt, { kind, payableBps }, signal) =>
-    query('/prices/volcengine/preview', { effectiveAt, kind, payableBps }, signal),
+  previewVolcenginePrices: (effectiveAt, { kind, payableBps, upstreamModel }, signal) => {
+    const params = { effectiveAt, kind, payableBps };
+    if (upstreamModel != null) params.upstreamModel = upstreamModel;
+    return query('/prices/volcengine/preview', params, signal);
+  },
   applyVolcenginePrices: (body, csrfToken) => request('/prices/volcengine/apply', { method: 'POST', body, csrfToken }),
   audit: (page, signal) => query('/audit', { page, pageSize: 25 }, signal),
 };
@@ -89,6 +93,8 @@ export function adminErrorMessage(error) {
       return '生效时间需在官网价核验日期当天或之后。';
     case 'official_price_catalog_incomplete':
       return '当前官网价目录不完整，暂时无法导入。';
+    case 'invalid_price_model':
+      return '请选择该分类中支持当前计费档位的模型。';
     case 'official_price_out_of_range':
       return '按此比例计算的单价超出支持范围，请降低平台价比例。';
     case 'official_price_preview_stale':

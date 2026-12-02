@@ -7,12 +7,14 @@ from . import billing, general_models, volcengine_prices
 
 PriceKind = Literal["text", "image"]
 PriceTier = tuple[str, str, str]
+PriceRelation = Literal["before", "exact", "after", "active"]
 _PRICE_COLUMNS = """
     id, modality AS kind, upstream_model AS upstreamModel, meter,
     unit_price_micros, source, effective_at,
     strftime('%Y-%m-%dT%H:%M:%SZ', effective_at, 'unixepoch') AS effectiveAt
 """
 _VERSION_FILTER = {
+    "active": "effective_at <= ? ORDER BY effective_at DESC LIMIT 1",
     "before": "effective_at < ? ORDER BY effective_at DESC LIMIT 1",
     "exact": "effective_at = ?",
     "after": "effective_at > ? ORDER BY effective_at LIMIT 1",
@@ -50,7 +52,7 @@ def models(kind: PriceKind) -> list[dict]:
 
 
 def find_version(
-    connection: sqlite3.Connection, tier: PriceTier, effective_at: int, relation: Literal["before", "exact", "after"],
+    connection: sqlite3.Connection, tier: PriceTier, effective_at: int, relation: PriceRelation,
 ) -> sqlite3.Row | None:
     return connection.execute(f"""
         SELECT {_PRICE_COLUMNS}

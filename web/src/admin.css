@@ -550,7 +550,6 @@
   font-size: 1.3rem;
 }
 
-.admin-price-heading-actions,
 .admin-price-import-controls,
 .admin-price-preview-meta,
 .admin-price-import-footer {
@@ -558,10 +557,6 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.6rem 0.85rem;
-}
-
-.admin-price-heading-actions {
-  justify-content: flex-end;
 }
 
 .admin-price-filter {
@@ -575,8 +570,91 @@
   min-width: 36rem;
 }
 
-.admin-price-list-note {
-  margin-bottom: 0.65rem;
+.admin-catalog-heading,
+.admin-catalog-toolbar,
+.admin-catalog-model-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 1rem;
+}
+
+.admin-catalog-tabs {
+  margin-bottom: 1rem;
+}
+
+.admin-catalog-toolbar {
+  margin-bottom: 0.8rem;
+}
+
+.admin-catalog-toolbar .admin-price-filter {
+  margin: 0;
+}
+
+.admin-catalog-toolbar p,
+.admin-catalog-model-heading p,
+.admin-price-target p {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.admin-catalog-model + .admin-catalog-model {
+  margin-top: 1.7rem;
+}
+
+.admin-catalog-model-heading {
+  margin-bottom: 0.6rem;
+}
+
+.admin-catalog-model-heading h3 {
+  font-size: 1.05rem;
+}
+
+.admin-catalog-model-heading h3,
+.admin-price-target strong {
+  overflow-wrap: anywhere;
+}
+
+.admin-catalog-table {
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-catalog-table th:first-child {
+  width: 36%;
+}
+
+.admin-catalog-table th:last-child {
+  width: 15%;
+}
+
+.admin-catalog-table td {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.admin-catalog-mobile-label {
+  display: none;
+}
+
+.admin-tier-action {
+  border: 0;
+  padding: 0.3rem 0;
+  background: transparent;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.admin-tier-action:hover {
+  text-decoration: underline;
+}
+
+.admin-price-target {
+  margin-block: 0.1rem 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border-inline-start: 3px solid var(--blue);
+  background: var(--fog);
 }
 
 .admin-price-import-dialog {
@@ -790,6 +868,49 @@
 }
 
 @media (max-width: 35rem) {
+  .admin-catalog-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .admin-catalog-table tbody,
+  .admin-catalog-table {
+    display: block;
+  }
+
+  .admin-catalog-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.15rem 0.6rem;
+    border-top: 1px solid var(--line);
+    padding-block: 0.45rem;
+  }
+
+  .admin-catalog-table tr td {
+    border: 0;
+    padding: 0;
+  }
+
+  .admin-catalog-table td:first-child {
+    font-weight: 600;
+    align-self: center;
+  }
+
+  .admin-catalog-table td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .admin-catalog-mobile-label {
+    display: block;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
   .admin-price-import-dialog .admin-table-scroll {
     max-height: min(25dvh, 22rem);
   }

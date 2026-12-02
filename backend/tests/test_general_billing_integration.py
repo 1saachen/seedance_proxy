@@ -62,6 +62,16 @@ def test_platform_prices_flow_from_llm_and_image_calls_into_frozen_bill(tmp_path
             **platform, "previewToken": preview.json()["previewToken"],
         })
         assert applied.status_code == 200, applied.text
+        image_price = {
+            "kind": "image", "upstreamModel": general_models.IMAGE_MODELS["doubao-seedream-5.5"],
+            "payableBps": 10_000, "effectiveAt": "2026-11-28T12:00:00+08:00",
+        }
+        image_preview = client.get(prices + "/preview", params=image_price)
+        assert image_preview.status_code == 200, image_preview.text
+        repriced = client.post(prices + "/apply", headers=csrf, json={
+            **image_price, "previewToken": image_preview.json()["previewToken"],
+        })
+        assert repriced.json() == {"createdCount": 4, "skippedCount": 0}
         terms = client.post(project + "/billing-terms", headers=csrf, json={
             "enabled": True, "payableBps": 8000, "effectiveAt": platform["effectiveAt"],
         })
@@ -94,21 +104,21 @@ def test_platform_prices_flow_from_llm_and_image_calls_into_frozen_bill(tmp_path
 
         report = client.get("/api/customer/usage/report", params={"from": "2026-11-28", "to": "2026-11-28"}).json()
         by_id = {item["id"]: item for item in report["items"]}
-        assert (by_id[text_id]["amount"], by_id[image_id]["amount"]) == ("0.000113", "0.052000")
-        assert report["summary"]["amount"] == "0.052113"
+        assert (by_id[text_id]["amount"], by_id[image_id]["amount"]) == ("0.000113", "0.104000")
+        assert report["summary"]["amount"] == "0.104113"
         usage_csv = client.get("/api/customer/usage/report.csv", params={"from": "2026-11-28", "to": "2026-11-28"})
         usage_rows = list(csv.DictReader(StringIO(usage_csv.content.decode("utf-8-sig"))))
         assert {row["id"]: row["amount"] for row in usage_rows} == {
-            text_id: "0.000113", image_id: "0.052000",
+            text_id: "0.000113", image_id: "0.104000",
         }
 
         bill = project + "/statements/2026-11"
         estimate = client.get(bill).json()
         assert estimate["summary"] == {
             "usageCalls": 2, "lateCalls": 0, "pendingCalls": 0,
-            "listAmount": "0.065141", "amount": "0.052113", "payableAmount": "0.05",
+            "listAmount": "0.130141", "amount": "0.104113", "payableAmount": "0.10",
         }
-        confirmed = client.post(bill + "/confirm", headers=csrf, json={"expectedPayableAmount": "0.05"})
+        confirmed = client.post(bill + "/confirm", headers=csrf, json={"expectedPayableAmount": "0.10"})
         assert confirmed.status_code == 200, confirmed.text
         assert confirmed.json()["items"] == estimate["items"]
         export = client.get("/api/customer/billing/" + confirmed.json()["id"] + "/export.csv")

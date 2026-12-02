@@ -69,6 +69,7 @@ class OfficialPriceImport(BaseModel):
     effective_at: str = Field(alias="effectiveAt", max_length=40)
     preview_token: str = Field(alias="previewToken", pattern=r"^[a-f0-9]{64}$")
     kind: official_price_import.PriceScope = "video"
+    upstream_model: str | None = Field(default=None, alias="upstreamModel", min_length=1, max_length=128)
     payable_bps: int = Field(
         default=billing.BASIS_POINTS, alias="payableBps", ge=0,
         le=official_price_import.MAX_PLATFORM_PAYABLE_BPS, strict=True,
@@ -134,6 +135,10 @@ def _price_payload(row: sqlite3.Row) -> dict:
     payload["unitPrice"] = f"{yuan}.{fraction:06d}"
     payload["containsVideoInput"] = bool(payload["containsVideoInput"])
     return payload
+
+
+def _incomplete_price_catalog() -> HTTPException:
+    return _error(503, "official_price_catalog_incomplete", "官网价目未完整覆盖本站模型与档位")
 
 
 @router.get("/projects")
@@ -399,6 +404,16 @@ def prices(
     }
 
 
+@router.get("/prices/catalog")
+def price_catalog(request: Request, _: CurrentAdmin) -> dict:
+    with request.app.state.db.connect() as connection:
+        connection.execute("BEGIN")
+        try:
+            return official_price_import.catalog(connection, int(datetime.now(UTC).timestamp()), PRICE_MODELS)
+        except official_price_import.CatalogIncompleteError:
+            raise _incomplete_price_catalog() from None
+
+
 def _validated_unit_price(value: str, source: str) -> int:
     unit_price = int(Decimal(value).scaleb(6))
     if unit_price > billing.MAX_UNIT_PRICE or not source.strip().isprintable():
@@ -483,11 +498,16 @@ def _official_effective_at(value: str) -> int:
 
 def _official_price_preview(
     connection: sqlite3.Connection, effective_at: int, kind: official_price_import.PriceScope, payable_bps: int,
+    upstream_model: str | None,
 ) -> dict:
     try:
-        return official_price_import.preview(connection, effective_at, PRICE_MODELS, kind=kind, payable_bps=payable_bps)
+        return official_price_import.preview(
+            connection, effective_at, PRICE_MODELS, kind=kind, payable_bps=payable_bps, upstream_model=upstream_model,
+        )
     except official_price_import.CatalogIncompleteError:
-        raise _error(503, "official_price_catalog_incomplete", "官网价目未完整覆盖本站模型与档位") from None
+        raise _incomplete_price_catalog() from None
+    except official_price_import.InvalidPriceModelError:
+        raise _error(422, "invalid_price_model", "请选择定价范围内的模型") from None
     except official_price_import.PriceOutOfRangeError:
         raise _error(422, "official_price_out_of_range", "所选比例换算后的单价超出支持范围") from None
 
@@ -496,6 +516,7 @@ def _official_price_preview(
 def preview_volcengine_prices(
     request: Request, _: CurrentAdmin, effective_at: Annotated[str, Query(alias="effectiveAt", max_length=40)],
     kind: official_price_import.PriceScope = "video",
+    upstream_model: Annotated[str | None, Query(alias="upstreamModel", min_length=1, max_length=128)] = None,
     payable_bps: Annotated[
         int, Query(alias="payableBps", ge=0, le=official_price_import.MAX_PLATFORM_PAYABLE_BPS),
     ] = billing.BASIS_POINTS,
@@ -503,7 +524,7 @@ def preview_volcengine_prices(
     timestamp = _official_effective_at(effective_at)
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN")
-        return _official_price_preview(connection, timestamp, kind, payable_bps)
+        return _official_price_preview(connection, timestamp, kind, payable_bps, upstream_model)
 
 
 @router.post("/prices/volcengine/apply")
@@ -511,7 +532,7 @@ def apply_volcengine_prices(payload: OfficialPriceImport, request: Request, admi
     timestamp = _official_effective_at(payload.effective_at)
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        preview = _official_price_preview(connection, timestamp, payload.kind, payload.payable_bps)
+        preview = _official_price_preview(connection, timestamp, payload.kind, payload.payable_bps, payload.upstream_model)
         if payload.preview_token != preview["previewToken"]:
             raise _error(409, "official_price_preview_stale", "价目已更新，请重新预览后再应用")
         if not preview["canApply"]:
@@ -533,8 +554,11 @@ def apply_volcengine_prices(payload: OfficialPriceImport, request: Request, admi
                     effective_at=timestamp, unit_price_micros=unit_price, source=source,
                 )
         if changes:
-            record_audit(connection, admin, "billing.price.import", "price_catalog", preview["version"], {
+            details = {
                 "version": preview["version"], "effectiveAt": preview["effectiveAt"], "createdCount": len(changes),
                 "kind": payload.kind, "payableBps": payload.payable_bps,
-            })
+            }
+            if payload.upstream_model is not None:
+                details["upstreamModel"] = payload.upstream_model
+            record_audit(connection, admin, "billing.price.import", "price_catalog", preview["version"], details)
         return {"createdCount": len(changes), "skippedCount": len(preview["items"]) - len(changes)}
