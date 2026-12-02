@@ -4,6 +4,13 @@
 
 ## 2026 年 12 月 2 日
 
+### 客户接入调研 · fal 与 Rich 中转
+
+- 选取双方都提供的 Seedance 2.0 文生视频作为对照。fal 在 2026 年 5 月披露全平台超过 250 万开发者，字节 Seed 将 fal 列入 Seedance API 合作伙伴。调研范围为 fal 的匿名页面及 Rich 的仓库实现，未进行付费生成或生产测速。 [fal 规模披露](https://fal.ai/blog/fal-and-aws-building-for-the-next-phase-of-generative-media) · [字节伙伴目录](https://seed.bytedance.com/en/seedance-enterprise/api)
+- 在 fal 模型页无需账号即可查看老虎特写样例、提示词和运行参数，切换到 JSON 后可看到同一提示词。运行按钮旁可查看价格。按页面列出的 720p 含音频费率，10 秒文生视频标准版约 3.03 美元，Fast 约 2.42 美元。API 文档给出了提交、查状态和取结果的代码。 [模型体验与费率](https://fal.ai/models/bytedance/seedance-2.0/text-to-video) · [样例库](https://fal.ai/models/bytedance/seedance-2.0/text-to-video/examples) · [API 文档](https://fal.ai/models/bytedance/seedance-2.0/text-to-video/api)
+- Rich 默认关闭自助注册，登录页仍引导新客户注册，提交后才提示未开放。建议按实例配置显示自助注册或实际可用的申请开通渠道。公开模型表可补充文本和图片的计费单位与算例，授权项目可在视频提交前按生效平台价和项目折扣查看人民币估算。 [登录页](../web/src/main.jsx) · [注册开关](../backend/app/config.py) · [公开模型表](../web/index.html) · [现有价目目录](../web/src/admin-price-catalog.jsx)
+- 本地调用工作台使用的示例命令生成函数，给它传入「产品环绕」、10 秒、1080p、竖屏，导出的命令保留了模型，却使用「电车跟拍」、5 秒、720p、横屏。实际生成路径使用当前表单。建议在授权工作台补充“复制当前请求”，让客户能把调好的参数带进自己的程序。 [示例命令](../web/src/model-experience-content.js) · [表单提交](../web/src/playground.jsx)
+
 ### RP-208 模型价格目录与单模型调价
 
 - 管理端按模型列出 41 个计费档位的官网参考价和当前平台价，显示未设置的档位及已有的下次生效时间。逐项核对了 Seed 2.1 Lite、Pro 的 6 档文本价，以及 Seedream 5.5、5.0 Pro 的 7 档图片价，与方舟中国站普通在线推理刊例价一致。 [方舟模型价格](https://docs.volcengine.com/docs/ark/model-pricing?lang=zh&redirect=1)
