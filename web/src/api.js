@@ -67,6 +67,11 @@ export const customerApi = {
     return request(`/usage/report?${query}`, { signal });
   },
   usageReportCsv: (filters, signal) => request(`/usage/report.csv?${usageReportFilters(filters)}`, { signal, csv: true }),
+  wallet: (signal) => request('/wallet', { signal }),
+  createTopup: (amountFen, requestId, csrfToken, signal) =>
+    request('/wallet/topups', { method: 'POST', body: { amountFen, requestId }, csrfToken, signal }),
+  refreshTopup: (id, csrfToken, signal) =>
+    request(`/wallet/topups/${encodeURIComponent(id)}/refresh`, { method: 'POST', csrfToken, signal }),
   billing: (month, page, signal) => request(`/billing?${new URLSearchParams({ month, page, pageSize: 50 })}`, { signal }),
   billingExportUrl: (id) =>
     typeof id === 'string' && /^stmt_[0-9a-f]{32}$/.test(id) ? `${customerPath}/billing/${id}/export.csv` : null,

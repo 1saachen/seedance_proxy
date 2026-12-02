@@ -10,12 +10,13 @@ import httpx
 from . import (
     accounts, admin_auth, admin_operations, asset_liveness, asset_presets, assets, billing, customer_billing,
     customer_tasks, developer_docs, general_billing, general_model_prices, general_models, key_limits, model_access,
-    model_api, project_spend, provider_costs, statements, upload_registration, uploads, usage, usage_report, video_callbacks,
+    model_api, project_spend, provider_costs, statements, topups, upload_registration, uploads, usage, usage_report, video_callbacks,
     video_task_management,
 )
 from .config import Settings
 from .db import Database
 from .upload_storage import LocalUploadStorage, UploadStorage
+from .wechat_pay import WechatPay
 
 
 ARK_ORIGIN = "https://ark.cn-beijing.volces.com"
@@ -72,6 +73,7 @@ def create_app(
     ark_transport: httpx.AsyncBaseTransport | None = None,
     ark_asset_transport: httpx.AsyncBaseTransport | None = None,
     upload_storage: UploadStorage | None = None,
+    wechat_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     database = Database(settings.database_path)
@@ -95,6 +97,7 @@ def create_app(
             general_billing.initialize(connection)
             project_spend.initialize(connection)
             statements.initialize(connection)
+            topups.initialize(connection)
             provider_costs.initialize(connection)
             uploads.initialize(connection)
             upload_registration.initialize(connection)
@@ -119,6 +122,8 @@ def create_app(
             app.state.upload_storage = upload_storage if upload_storage is not None else LocalUploadStorage(upload_directory)
             background_tasks = []
             try:
+                if app.state.wechat_pay.enabled:
+                    background_tasks.append(asyncio.create_task(topups.poll_pending(app)))
                 if settings.video_poll_seconds:
                     background_tasks.append(asyncio.create_task(poll_videos(app, settings.video_poll_seconds)))
                 if settings.video_callback_poll_seconds:
@@ -138,6 +143,7 @@ def create_app(
     logging.getLogger("uvicorn.access").addFilter(_admin_access_filter)
     app.state.settings = settings
     app.state.db = database
+    app.state.wechat_pay = WechatPay(settings, transport=wechat_transport)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, __: RequestValidationError):
@@ -175,6 +181,7 @@ def create_app(
     app.include_router(usage_report.router)
     app.include_router(customer_tasks.router)
     app.include_router(customer_billing.router)
+    app.include_router(topups.router)
     return app
 
 

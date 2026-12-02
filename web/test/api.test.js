@@ -4,6 +4,34 @@ import { ApiError, customerApi } from '../src/api.js';
 
 const json = (value, status = 200) => Response.json(value, { status });
 
+test('wallet top-ups reuse the request id on retries and scope checkout and status checks to the session', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => json({}));
+  const { signal } = new AbortController();
+  const requestId = '63e1252c-f477-4c0e-bc3d-ebaa35ed530c';
+  await customerApi.wallet(signal);
+  await customerApi.createTopup(5000, requestId, 'csrf-fixture', signal);
+  await customerApi.createTopup(5000, requestId, 'csrf-fixture', signal);
+  await customerApi.refreshTopup('order/1', 'csrf-fixture', signal);
+
+  const calls = fetch.mock.calls.map(({ arguments: args }) => args);
+  assert.deepEqual(calls.map(([path, options]) => [path, options.method]), [
+    ['/api/customer/wallet', 'GET'],
+    ['/api/customer/wallet/topups', 'POST'],
+    ['/api/customer/wallet/topups', 'POST'],
+    ['/api/customer/wallet/topups/order%2F1/refresh', 'POST'],
+  ]);
+  for (const [, options] of calls) {
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.signal, signal);
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.headers['X-CSRF-Token'], options.method === 'POST' ? 'csrf-fixture' : undefined);
+  }
+  assert.deepEqual(JSON.parse(calls[1][1].body), { amountFen: 5000, requestId });
+  assert.equal(calls[2][1].body, calls[1][1].body);
+  assert.equal(calls[3][1].body, undefined);
+});
+
 test('customer read requests use same-origin cookies, no browser caching and explicit usage month', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => json({}));
   const controller = new AbortController();

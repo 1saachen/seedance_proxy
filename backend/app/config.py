@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     customer_demo_database_path: Path | None = None
     registration_enabled: bool = False
     cookie_secure: bool = True
+    wechat_pay_enabled: bool = False
+    wechat_pay_mchid: str = ""
+    wechat_pay_appid: str = ""
+    wechat_pay_merchant_serial: str = ""
+    wechat_pay_private_key_path: Path | None = None
+    wechat_pay_public_key_id: str = ""
+    wechat_pay_public_key_path: Path | None = None
+    wechat_pay_api_v3_key: SecretStr | None = None
+    wechat_pay_notify_url: str = ""
     ark_api_key: SecretStr | None = None
     video_daily_limit: int = Field(default=5, ge=1, le=1000)
     video_poll_seconds: int = Field(default=20, ge=0, le=300)
@@ -33,7 +42,8 @@ class Settings(BaseSettings):
     upload_ttl_seconds: int = Field(default=172800, ge=60, le=604800)
     upload_cleanup_seconds: int = Field(default=60, ge=0, le=3600)
 
-    @field_validator("upload_directory", "customer_demo_database_path", mode="before")
+    @field_validator("upload_directory", "customer_demo_database_path", "wechat_pay_private_key_path",
+                     "wechat_pay_public_key_path", mode="before")
     @classmethod
     def parse_optional_path(cls, value):
         return None if isinstance(value, str) and not value.strip() else value

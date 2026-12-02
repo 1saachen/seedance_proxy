@@ -1,0 +1,99 @@
+.wallet-panel {
+  display: grid;
+  grid-template-columns: minmax(13rem, 1fr) minmax(0, 2fr);
+}
+.wallet-balance, .wallet-payment {
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.65rem);
+}
+.wallet-panel h2 { font-size: 1.15rem; }
+.wallet-balance {
+  border-right: 1px solid var(--line);
+  border-top-left-radius: inherit;
+  border-bottom-left-radius: inherit;
+  background: var(--tint);
+}
+.wallet-value {
+  margin-block: 0.65rem 0.75rem;
+  color: var(--navy);
+  font: 650 clamp(1.45rem, 3vw, 2.3rem)/1.2 var(--mono);
+  overflow-wrap: anywhere;
+}
+.wallet-terms { margin-bottom: 0.45rem; color: var(--muted); font-size: 0.9rem; }
+.wallet-link {
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--blue-hover);
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.wallet-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.8rem 0 1rem;
+  padding: 0;
+  border: 0;
+}
+.wallet-options legend, .wallet-payment p {
+  margin: 0.35rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.wallet-options label { position: relative; cursor: pointer; }
+.wallet-options input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+.wallet-options span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  color: var(--text);
+}
+.wallet-options input:checked + span {
+  border-color: var(--blue);
+  background: var(--tint);
+  color: var(--blue-hover);
+  font-weight: 650;
+}
+.wallet-options input:focus-visible + span {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.wallet-checkout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+  margin-block: 0.85rem 0.5rem;
+}
+.wallet-checkout svg {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+}
+.wallet-order-amount {
+  color: var(--navy);
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-checkout .button { margin-top: 0.5rem; }
+.wallet-error { grid-column: 1 / -1; margin: 0.75rem; }
+.wallet-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 42rem) {
+  .wallet-panel { grid-template-columns: minmax(0, 1fr); }
+  .wallet-balance {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0.65rem 0.65rem 0 0;
+  }
+}

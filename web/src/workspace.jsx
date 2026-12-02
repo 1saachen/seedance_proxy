@@ -9,6 +9,7 @@ import { Wordmark } from './wordmark.jsx';
 
 const Playground = lazy(() => import('./playground.jsx').then(({ Playground }) => ({ default: Playground })));
 const TaskRecords = lazy(() => import('./task-records.jsx').then(({ TaskRecords }) => ({ default: TaskRecords })));
+const Wallet = lazy(() => import('./wallet.jsx'));
 
 const navigation = [
   {
@@ -25,6 +26,7 @@ const navigation = [
     items: [
       { id: 'tasks', label: '视频任务', mark: '▤', description: '按任务 ID、提交时间和状态查询本项目的视频记录。', seedanceOnly: true },
       { id: 'billing', label: '用量与账单', mark: '≋' },
+      { id: 'wallet', label: '账户充值', mark: '¥' },
     ],
   },
 ];
@@ -897,6 +899,11 @@ export function Workspace({ session, onSessionEnded }) {
         {section.id === 'billing' && (
           <Billing month={month} setMonth={setMonth} maxMonth={maxMonth} day={day} showUsage={showUsage}
             onClearDay={clearBillingDay} onExpired={onSessionEnded} />
+        )}
+        {section.id === 'wallet' && (
+          <Suspense fallback={<p role="status">正在加载账户余额…</p>}>
+            <Wallet projectId={session.customer.projectId} csrfToken={session.csrfToken} onExpired={onSessionEnded} />
+          </Suspense>
         )}
       </main>
     </div>

@@ -2,7 +2,7 @@
 
 Rich 中转为客户项目提供统一的火山方舟模型 API。客户使用各自的业务 Key，可调用豆包文本和 Seedream 图片模型。服务端使用实例配置的官方 Ark Key。
 
-平台提供客户工作台、项目用量查询和运营管理端。管理员可按项目开通视频能力，包括模型发现、任务接口、参考素材和专属手册。
+平台提供客户工作台、项目用量查询和运营管理端。客户可在已开通微信支付的实例为项目账户充值。管理员可按项目开通视频能力，包括模型发现、任务接口、参考素材和专属手册。
 
 ## 本地运行
 
@@ -27,6 +27,33 @@ pnpm dev
 ```
 
 通过前端控制台打印的本地地址访问，客户工作台入口为 `/console/`，开发者手册入口为 `/docs/`。开发服务器将 API 请求代理到本地后端。公开部署前应启用 HTTPS 和 Secure Cookie，并控制客户开通流程。注册默认关闭。
+
+## 微信扫码充值
+
+客户登录后进入「账户充值」（`/console/#wallet`），选择 10、50、100 或 500 元，用手机微信「扫一扫」扫描页面上的二维码。工作台显示当前项目的余额及最近 20 笔充值。充值成功后按订单金额增加人民币余额；模型用量、项目预算和已确认月账单仍按各自的规则计算，余额抵扣需另行接入。
+
+### 开通商户与配置服务
+
+1. 平台收款主体在微信支付商户平台开通 **Native 支付**，发起与已认证 AppID 的绑定，并在对应的微信公众平台或开放平台确认授权。[微信支付接入准备](https://pay.wechatpay.cn/doc/v3/merchant/4015614538)
+2. 商户管理员或技术负责人在商户平台的「账户中心 → API 安全」申请商户 API 证书、设置 32 字节 APIv3 密钥，下载微信支付公钥并取得公钥 ID。服务端用商户私钥签名，用微信支付公钥验证微信应答和通知，用 APIv3 密钥解密通知。从旧平台证书迁移的商户须先完成回调验签的公钥切换。[官方开发参数说明](https://pay.wechatpay.cn/doc/v3/merchant/4013070756)
+3. 将下列环境变量配置到运行 FastAPI 的进程。两个 PEM 文件在仓库外保存，并授予后端服务账户读取权限。回调地址使用本平台公网 HTTPS 域名，网关须将该路径的 POST 请求、原始请求体和 `Wechatpay-*` 请求头转发到后端。配置完成后启用支付并重启后端。[示例环境变量](.env.example)
+
+| 环境变量 | 值 |
+| --- | --- |
+| `SEEDANCE_WECHAT_PAY_ENABLED` | 默认 `false`，启用时设置为 `true` |
+| `SEEDANCE_WECHAT_PAY_MCHID`、`SEEDANCE_WECHAT_PAY_APPID` | 收款商户号及其绑定的 AppID |
+| `SEEDANCE_WECHAT_PAY_MERCHANT_SERIAL`、`SEEDANCE_WECHAT_PAY_PRIVATE_KEY_PATH` | 商户 API 证书序列号和配对的商户私钥 PEM 文件路径 |
+| `SEEDANCE_WECHAT_PAY_PUBLIC_KEY_ID`、`SEEDANCE_WECHAT_PAY_PUBLIC_KEY_PATH` | 微信支付公钥 ID 和对应的公钥 PEM 文件路径 |
+| `SEEDANCE_WECHAT_PAY_API_V3_KEY` | 服务端密钥管理系统注入的 APIv3 密钥 |
+| `SEEDANCE_WECHAT_PAY_NOTIFY_URL` | 例如 `https://pay.example.com/api/payments/wechat/notify`，完整路径，省略查询参数 |
+
+更换收款商户前，先用原商户配置核清在途订单。每笔订单保存建单时的商户号和 AppID，后台按这两个字段选择待查订单。
+
+### 下单与到账
+
+客户会话调用 `GET /api/customer/wallet` 查看余额、充值档位和记录。写请求携带会话的 `X-CSRF-Token`。下单调用 `POST /api/customer/wallet/topups`，例如 `{"amountFen":1000,"requestId":"c3cd4ef9-24c3-4fa7-86ac-88f8db51f040"}`。请求超时后用同一个 UUID 和金额重试，可恢复原订单。二维码的付款期限为 15 分钟。通过 `POST /api/customer/wallet/topups/{id}/refresh` 可查询该项目的原订单。[Native 下单接口](https://pay.wechatpay.cn/doc/v3/merchant/4012791877)
+
+微信将付款结果发送到独立的 `POST /api/payments/wechat/notify`。平台验证签名、解密通知，核对商户号、AppID、商户订单号、人民币币种和订单总额。核实成功的交易按微信交易号唯一入账。用户关掉工作台后，后端也会定期向微信补查待确认订单。主动查单与重复通知复用同一笔充值记录。[微信支付成功回调](https://pay.wechatpay.cn/doc/v3/merchant/4012791882) · [微信支付查单](https://pay.wechatpay.cn/doc/v3/merchant/4012791880)
 
 ## 运营管理端
 
@@ -347,7 +374,7 @@ cd backend
 ..\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider
 ```
 
-前端可用 `pnpm test` 验证 API 客户端，使用 `pnpm build` 生成静态文件。设置正式的 `SEEDANCE_SITE_ORIGIN` 后可生成公开首页的 canonical 和站点地图。测试站点已实测从公网 HTTPS 上传到方舟取件和 Seedance 2.5 生成。火山月账单样本核验和生产计费口径仍待确认。Native 支付、开票和公开站点 SEO 已暂停。 [工作计划](docs/WORK_PLAN.md)
+前端可用 `pnpm test` 验证 API 客户端，使用 `pnpm build` 生成静态文件。设置正式的 `SEEDANCE_SITE_ORIGIN` 后可生成公开首页的 canonical 和站点地图。测试站点已实测从公网 HTTPS 上传到方舟取件和 Seedance 2.5 生成。火山月账单样本核验和生产计费口径仍待确认。账户充值使用模拟微信支付验收，真实收款需开通商户并完成授权联调。月账单微信收款、开票和公开站点 SEO 仍在后续计划内。 [工作计划](docs/WORK_PLAN.md)
 
 ## 许可证
 
