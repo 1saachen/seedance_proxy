@@ -54,10 +54,11 @@ test('reports the RPM wait without replaying a blocked write or repeating comple
 test('discovers Seedance capabilities and submits staged media with an explicit reference task type', async (t) => {
   const controller = new AbortController();
   const steps = [];
+  const readyReferences = [];
   const media = [
-    { kind: 'Image', file: new File(['fixture'], 'image.png', { type: 'image/png' }) },
-    { kind: 'Video', file: new File(['fixture'], 'video.mp4', { type: 'video/mp4' }) },
-    { kind: 'Audio', file: new File(['fixture'], 'audio.mp3', { type: 'audio/mpeg' }) },
+    { id: 'file-1', kind: 'Image', file: new File(['fixture'], 'image.png', { type: 'image/png' }) },
+    { id: 'file-2', kind: 'Video', file: new File(['fixture'], 'video.mp4', { type: 'video/mp4' }) },
+    { id: 'file-3', kind: 'Audio', file: new File(['fixture'], 'audio.mp3', { type: 'audio/mpeg' }) },
   ];
   let uploaded = 0;
   const fetch = t.mock.method(globalThis, 'fetch', async (path, options) => {
@@ -114,7 +115,9 @@ test('discovers Seedance capabilities and submits staged media with an explicit 
   const run = createVideoRun({
     model, prompt, duration: 4, resolution: '480p', media, options: { omni_reference_task_type: 'reference' },
   });
-  assert.equal(await submitVideoRun(key, run, controller.signal, (...args) => steps.push(args)), taskId);
+  assert.equal(await submitVideoRun(key, run, controller.signal, (...args) => steps.push(args),
+    (id, reference) => readyReferences.push([id, reference])), taskId);
+  assert.deepEqual(readyReferences, media.map(({ id }, index) => [id, `asset://${assetId(index + 1)}`]));
   assert.equal((await getVideoTask(key, taskId, controller.signal)).usage.completion_tokens, 0);
   assert.deepEqual(steps.map(([step]) => step), [
     'group', 'upload', 'register', 'asset', 'upload', 'register', 'asset', 'upload', 'register', 'asset', 'submit',

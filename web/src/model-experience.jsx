@@ -14,40 +14,52 @@ const documentation = {
   video: '/api/customer/docs/video#create-video',
 };
 
-function ApiExample({ mode, model, content }) {
-  const [notice, setNotice] = useState('');
-  const command = buildModelApiExample(mode, { model });
+function CopyRequest({ command, children }) {
+  const [feedback, setFeedback] = useState(null);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(command);
-      setNotice('已复制');
+      setFeedback({ command, message: '已复制' });
     } catch {
-      setNotice('无法复制，请选中代码手动复制。');
+      setFeedback({ command, message: '可在 API 页签中选中命令后手动复制。' });
     }
   }
 
+  return <>
+    <button className="button secondary" type="button" disabled={!command} onClick={copy}>{children}</button>
+    {feedback && feedback.command === command && <small role="status">{feedback.message}</small>}
+  </>;
+}
+
+export function CopyCurrentRequest({ request }) {
+  return <CopyRequest command={request?.command}>复制当前请求</CopyRequest>;
+}
+
+function ApiExample({ mode, model, content, request }) {
+  const command = request?.command || buildModelApiExample(mode, { model });
   return (
     <section className="panel experience-reference" aria-label="API 示例">
       <div className="experience-code-head">
         <p><span>POST</span> <code>{content.endpoint}</code></p>
-        <button className="button secondary" type="button" onClick={copy}>复制命令</button>
+        <CopyRequest command={command}>{request ? '复制当前请求' : '复制示例命令'}</CopyRequest>
       </div>
-      <pre tabIndex={0} aria-label="Bash 请求示例"><code>{command}</code></pre>
+      <pre tabIndex={0} aria-label={request ? '当前 Bash 请求' : 'Bash 请求示例'}><code>{command}</code></pre>
       <div className="experience-code-foot">
         <div>
+          {!request && <p>这里展示示例请求。填写提示词和有效参数后，可查看当前请求。</p>}
+          {request?.note && <p>{request.note}</p>}
           <p>运行前设置站点地址 <code>BASE_URL</code> 和业务 Key <code>API_KEY</code>。</p>
           {mode !== 'text' && <p>为每次新生成设置新的 <code>IDEMPOTENCY_KEY</code>，重试同一请求时沿用原值。</p>}
           {mode === 'video' && <p>提交后用返回的任务 ID <a href="/api/customer/docs/video#tasks">查询视频状态</a>。</p>}
         </div>
         <a href={documentation[mode]}>接口文档</a>
-        {notice && <p role="status">{notice}</p>}
       </div>
     </section>
   );
 }
 
-export function ExperienceFrame({ mode, model, onApplyExample, examplesDisabled, children }) {
+export function ExperienceFrame({ mode, model, request, onApplyExample, examplesDisabled, children }) {
   const [active, setActive] = useState('playground');
   const id = useId();
   const tabs = useRef({});
@@ -90,7 +102,7 @@ export function ExperienceFrame({ mode, model, onApplyExample, examplesDisabled,
         hidden={active !== 'playground'}>{children}</div>
       <div className="experience-view" role="tabpanel" id={`${id}-api`} aria-labelledby={`${id}-api-tab`}
         hidden={active !== 'api'}>
-        {active === 'api' && <ApiExample key={`${mode}:${model ?? ''}`} {...{ mode, model, content }} />}
+        {active === 'api' && <ApiExample key={`${mode}:${model ?? ''}`} {...{ mode, model, content, request }} />}
       </div>
       <div className="experience-view" role="tabpanel" id={`${id}-examples`} aria-labelledby={`${id}-examples-tab`}
         hidden={active !== 'examples'}>

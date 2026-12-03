@@ -2,7 +2,6 @@ import json
 import re
 import sqlite3
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 
 RESOLUTIONS = ("480p", "720p", "1080p", "4k")
@@ -171,15 +170,12 @@ def _output_resolution(result_json: str) -> str | None:
     return value if isinstance(value, str) and value in RESOLUTIONS else None
 
 
-def _amounts(output_tokens: int, price: int, payable_bps: int) -> tuple[int, int]:
-    with localcontext() as context:
-        context.prec = 40
-        base = Decimal(output_tokens) * price / TOKEN_UNIT
-        payable = base * payable_bps / BASIS_POINTS
-        return (
-            int(base.quantize(Decimal(1), rounding=ROUND_HALF_UP)),
-            int(payable.quantize(Decimal(1), rounding=ROUND_HALF_UP)),
-        )
+def charge_amounts(numerator: int, payable_bps: int) -> tuple[int, int]:
+    """Round the list and discounted amounts independently to integer microyuan."""
+    denominator = TOKEN_UNIT * BASIS_POINTS
+    listed = (numerator + TOKEN_UNIT // 2) // TOKEN_UNIT
+    payable = (numerator * payable_bps + denominator // 2) // denominator
+    return listed, payable
 
 
 def record_task(connection: sqlite3.Connection, row: sqlite3.Row) -> None:
@@ -254,7 +250,7 @@ def record_task(connection: sqlite3.Connection, row: sqlite3.Row) -> None:
             pending_reason = "missing_settlement"
         else:
             status = "priced"
-            list_amount, amount = _amounts(output_tokens, unit_price, payable_bps)
+            list_amount, amount = charge_amounts(output_tokens * unit_price, payable_bps)
             priced_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
     connection.execute("""

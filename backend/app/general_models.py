@@ -202,6 +202,14 @@ class ChatRequest(ModelInput):
         return self
 
 
+def validate_image_dimensions(model: str, size: str) -> int:
+    width, height = map(int, size.split("x"))
+    maximum = 8_294_400 if model == "doubao-seedream-5.5" else 4_624_220
+    if not 921_600 <= width * height <= maximum or max(width, height) > 16 * min(width, height):
+        raise ValueError("Image size is outside the supported range for this model")
+    return width * height
+
+
 class ImageRequest(ModelInput):
     model: Literal["doubao-seedream-5.5", "doubao-seedream-5.0-pro"]
     prompt: str = Field(min_length=1, max_length=8000)
@@ -225,10 +233,7 @@ class ImageRequest(ModelInput):
                 if path == "/api/asset/source" or path.startswith("/api/asset/source/"):
                     raise ValueError("Private asset source URLs are not image references")
         if self.size is not None and "x" in self.size:
-            width, height = map(int, self.size.split("x"))
-            maximum = 8_294_400 if self.model == "doubao-seedream-5.5" else 4_624_220
-            if not 921_600 <= width * height <= maximum or max(width, height) > 16 * min(width, height):
-                raise ValueError("Image size is outside the supported range for this model")
+            validate_image_dimensions(self.model, self.size)
         return self
 
 

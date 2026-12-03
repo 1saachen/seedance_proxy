@@ -95,6 +95,8 @@ def test_platform_prices_flow_from_llm_and_image_calls_into_frozen_bill(tmp_path
         assert image.status_code == 200, image.text
         image_id = image.json()["id"]
         assert image.json()["usage"] == {"generated_images": 1}
+        charge_url = "/api/customer/usage/calls/{}/charge"
+        assert client.get(charge_url.format(image_id)).json() == {"id": image_id, "status": "pending", "amount": None}
         assert client.post("/v1/images/generations", headers=image_headers, json=image_payload).json() == image.json()
         assert calls == [general_models.CHAT_PATH, general_models.IMAGE_PATH]
 
@@ -105,6 +107,10 @@ def test_platform_prices_flow_from_llm_and_image_calls_into_frozen_bill(tmp_path
         report = client.get("/api/customer/usage/report", params={"from": "2026-11-28", "to": "2026-11-28"}).json()
         by_id = {item["id"]: item for item in report["items"]}
         assert (by_id[text_id]["amount"], by_id[image_id]["amount"]) == ("0.000113", "0.104000")
+        for call_id in (text_id, image_id):
+            assert client.get(charge_url.format(call_id)).json() == {
+                "id": call_id, "status": "priced", "amount": by_id[call_id]["amount"],
+            }
         assert report["summary"]["amount"] == "0.104113"
         usage_csv = client.get("/api/customer/usage/report.csv", params={"from": "2026-11-28", "to": "2026-11-28"})
         usage_rows = list(csv.DictReader(StringIO(usage_csv.content.decode("utf-8-sig"))))

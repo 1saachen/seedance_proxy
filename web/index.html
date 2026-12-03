@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Rich 中转 | 接入火山方舟模型</title>
-    <meta name="description" content="通过 Rich 中转接入火山方舟的豆包 Seed 文本模型与 Seedream 图片模型，在项目工作台管理密钥和调用记录。" />
+    <title>Rich 中转 | 语言模型与生图模型 API</title>
+    <meta name="description" content="用项目 API Key 接入豆包 Seed 语言模型与 Seedream 生图模型。选择模型、查看调用示例，在工作台体验对话与图片生成。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:site_name" content="Rich 中转" />
-    <meta property="og:title" content="Rich 中转 | 接入火山方舟模型" />
-    <meta property="og:description" content="查看文本与图片模型、API 接入方式和请求示例。" />
-    <meta name="theme-color" content="#f7f9fd" />
+    <meta property="og:title" content="Rich 中转 | 语言模型与生图模型 API" />
+    <meta property="og:description" content="体验豆包 Seed 与 Seedream，通过同一套项目密钥接入对话与图片生成。" />
+    <meta name="theme-color" content="#e3f1f0" />
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/src/landing.css" />
     <script type="module" src="/src/landing.js"></script>
@@ -23,39 +23,71 @@
           <span class="brand-mark" aria-hidden="true">R</span><span>Rich 中转</span>
         </a>
         <nav class="landing-nav" aria-label="主导航">
-          <a href="#models">支持的模型</a>
+          <a href="#models">模型目录</a>
           <a href="/docs/">开发文档</a>
           <a href="/admin/">管理员入口</a>
-          <a class="button secondary" href="/console/">客户登录</a>
+          <a class="button primary" href="/console/">客户登录</a>
         </nav>
       </div>
     </header>
-    <main class="page-width" id="main">
+    <main id="main">
       <section class="landing-hero" aria-labelledby="hero-title">
-        <div class="landing-intro">
-          <h1 id="hero-title">Rich 中转</h1>
-          <p class="landing-subtitle">接入火山方舟模型</p>
-          <p>把豆包 Seed 对话和 Seedream 图像生成接入你的应用。使用项目 API Key 调用，在工作台查看用量。</p>
-          <div class="hero-actions">
-            <a class="button primary" href="/console/">进入工作台</a>
-            <a class="button secondary" href="#quickstart">查看请求示例</a>
+        <div class="landing-spread page-width">
+          <div class="landing-intro">
+            <h1 id="hero-title">用代码生成<br />文字与图像<span aria-hidden="true">。</span></h1>
+            <p>用同一个项目 API Key 接入豆包 Seed 语言模型与 Seedream 生图模型，在工作台体验，再把请求带回你的应用。</p>
+            <div class="hero-actions">
+              <a class="button primary" href="/console/#models">进入模型体验</a>
+              <a class="hero-guide" href="#quickstart">查看接入指南</a>
+            </div>
           </div>
+          <figure class="landing-artwork">
+            <img src="/coastal-tram.webp" alt="蓝调天色下，电车的灯光照亮了雨后的海滨街道" width="1279" height="720" fetchpriority="high" />
+            <figcaption><strong>提示词示例</strong><span>蓝调时刻的海滨小镇，雨后的石板街上有一辆亮着灯的电车。</span></figcaption>
+          </figure>
         </div>
-        <figure class="landing-artwork">
-          <img src="/coastal-tram.webp" alt="一辆亮着灯的电车驶过雨后的海滨坡道" width="1279" height="720" fetchpriority="high" />
-          <figcaption><strong>文生图提示词</strong><span>蓝调时刻的海滨小镇，雨后的石板街上有一辆亮着灯的电车。</span></figcaption>
-        </figure>
       </section>
 
-      <section class="landing-section" id="quickstart" aria-labelledby="quickstart-title">
+      <section class="landing-section page-width" id="models" aria-labelledby="models-title">
         <div class="landing-section-head">
-          <div><h2 id="quickstart-title">从 API Key 开始</h2></div>
+          <h2 id="models-title">选择模型</h2>
+          <a class="landing-link" href="/docs/#models">模型列表接口</a>
         </div>
+        <div class="landing-models">
+          <article class="model-product language-product">
+            <div class="product-heading">
+              <span class="product-symbol language-symbol" aria-hidden="true">Aa</span>
+              <div><h3>语言模型</h3><p>豆包 Seed</p></div>
+            </div>
+            <p class="product-description">为应用接入流式对话、摘要和写作。按输入、缓存命中和输出 Token 计价。</p>
+            <ul class="product-model-list" aria-label="可选语言模型">
+              <li><code>doubao-seed-2.1-lite</code><span>日常对话与写作</span></li>
+              <li><code>doubao-seed-2.1-pro</code><span>复杂文本与代码</span></li>
+            </ul>
+            <div class="product-actions"><a class="button secondary" href="/console/#models?type=text">体验对话</a><a class="landing-link" href="/docs/#chat">对话 API 文档</a></div>
+          </article>
+          <article class="model-product image-product">
+            <div class="product-heading">
+              <span class="product-symbol image-symbol" aria-hidden="true"></span>
+              <div><h3>生图模型</h3><p>豆包 Seedream</p></div>
+            </div>
+            <p class="product-description">用提示词或参考图生成图片。费用取决于参考图张数和生成图片的像素档位。</p>
+            <ul class="product-model-list" aria-label="可选生图模型">
+              <li><code>doubao-seedream-5.5</code><span>最高约 829 万像素</span></li>
+              <li><code>doubao-seedream-5.0-pro</code><span>最高约 462 万像素</span></li>
+            </ul>
+            <div class="product-actions"><a class="button secondary" href="/console/#models?type=image">体验生图</a><a class="landing-link" href="/docs/#images">生图 API 文档</a></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-section landing-onboarding page-width" id="quickstart" aria-labelledby="quickstart-title">
+        <div class="landing-section-head"><h2 id="quickstart-title">发起第一次 API 调用</h2></div>
         <div class="landing-workflow">
           <ol class="landing-steps" role="list">
             <li>
               <h3>创建项目 API Key</h3>
-              <p>在<a href="/console/#api">工作台</a>创建并保存业务 Key。</p>
+              <p>在<a href="/console/#api">工作台</a>创建业务 Key。将它设为 <code>API_KEY</code>，将本站地址设为 <code>BASE_URL</code>。</p>
             </li>
             <li>
               <h3>选择模型</h3>
@@ -89,13 +121,14 @@
               </div>
               <div id="example-image" class="terminal-example">
                 <h4>图片生成</h4>
-                <pre tabindex="0"><code><span class="terminal-command">curl</span> "$BASE_URL/v1/images/generations" \
+                <pre tabindex="0"><code>REQUEST_ID="image-$(date +%s)-$$"
+<span class="terminal-command">curl</span> "$BASE_URL/v1/images/generations" \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $REQUEST_ID" \
   -d '{
     "model": "doubao-seedream-5.5",
-    "prompt": "蓝调时刻雨后的海滨小镇，石板街上有一辆红色电车"
+    "prompt": "蓝调时刻的海滨小镇，雨后的石板街上有一辆亮着灯的电车。"
   }'</code></pre>
               </div>
               <div id="example-models" class="terminal-example">
@@ -112,25 +145,7 @@
         </div>
       </section>
 
-      <section class="landing-section" id="models" aria-labelledby="models-title">
-        <div class="landing-section-head">
-          <div><h2 id="models-title">支持的模型</h2></div>
-          <a class="button secondary" href="/docs/#models">查看模型与接口</a>
-        </div>
-        <div class="landing-models" role="region" aria-label="支持的模型对照表" tabindex="0">
-          <table>
-            <thead><tr><th scope="col">模型</th><th scope="col">类型</th><th scope="col">用途</th></tr></thead>
-            <tbody>
-              <tr><th scope="row"><strong>豆包 Seed 2.1 Lite</strong><code>doubao-seed-2.1-lite</code></th><td>文本</td><td>日常对话、写作与摘要</td></tr>
-              <tr><th scope="row"><strong>豆包 Seed 2.1 Pro</strong><code>doubao-seed-2.1-pro</code></th><td>文本</td><td>复杂文本任务和代码</td></tr>
-              <tr><th scope="row"><strong>豆包 Seedream 5.5</strong><code>doubao-seedream-5.5</code></th><td>图片</td><td>文生图、参考图生成</td></tr>
-              <tr><th scope="row"><strong>豆包 Seedream 5.0 Pro</strong><code>doubao-seedream-5.0-pro</code></th><td>图片</td><td>文生图、参考图生成</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="landing-section landing-faq" aria-labelledby="faq-title">
+      <section class="landing-section landing-faq page-width" aria-labelledby="faq-title">
         <div class="landing-section-head"><h2 id="faq-title">接入常见问题</h2></div>
         <div>
           <details>

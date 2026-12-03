@@ -4,6 +4,27 @@ import { ApiError, customerApi } from '../src/api.js';
 
 const json = (value, status = 200) => Response.json(value, { status });
 
+test('experience estimates and per-call charges use the customer session independently of inference keys', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => json({}));
+  const { signal } = new AbortController();
+  const inputs = { modality: 'image', model: 'doubao-seedream-5.5', size: '1024x1024', inputImages: 1 };
+  await customerApi.priceEstimate(inputs, 'fixture-csrf', signal);
+  await customerApi.callCharge('fixture/call', signal);
+  const [[estimatePath, estimate], [chargePath, charge]] = fetch.mock.calls.map(({ arguments: args }) => args);
+  assert.equal(estimatePath, '/api/customer/price-estimate');
+  assert.equal(estimate.method, 'POST');
+  assert.equal(estimate.headers['X-CSRF-Token'], 'fixture-csrf');
+  assert.deepEqual(JSON.parse(estimate.body), inputs);
+  assert.equal(chargePath, '/api/customer/usage/calls/fixture%2Fcall/charge');
+  assert.equal(charge.method, 'GET');
+  for (const options of [estimate, charge]) {
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.signal, signal);
+  }
+});
+
 test('wallet top-ups reuse the request id on retries and scope checkout and status checks to the session', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => json({}));
   const { signal } = new AbortController();

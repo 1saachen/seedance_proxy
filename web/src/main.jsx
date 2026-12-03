@@ -14,13 +14,10 @@ function AuthFrame({ children }) {
       <main className="auth-main">
         {children}
         <aside className="auth-access" aria-labelledby="auth-access-title">
-          <h2 id="auth-access-title">接入火山方舟模型</h2>
-          <p>登录后，在自己的项目里创建 API Key、体验文本和图片生成并查看用量。</p>
-          <div className="auth-endpoint">
-            <span>模型发现</span>
-            <code><span>GET</span> /v1/models</code>
-          </div>
-          <a href="/docs/#quickstart">查看接入说明 <span aria-hidden="true">↗</span></a>
+          <h2 id="auth-access-title">语言与生图 API</h2>
+          <p>使用一个项目密钥，把对话和图像生成接入你的应用。</p>
+          <a href="/docs/#chat">豆包 Seed 对话接口 <span aria-hidden="true">↗</span></a>
+          <a href="/docs/#images">Seedream 图像接口 <span aria-hidden="true">↗</span></a>
         </aside>
       </main>
     </div>
@@ -89,7 +86,7 @@ function AuthForm({ onAuthenticated, notice }) {
             {busy ? (registering ? '正在创建…' : '正在登录…') : registering ? '创建账号' : '登录'}
           </button>
         </form>
-        <a className="auth-switch" href={registering ? '/console/' : '/console/?mode=register'}>
+        <a className="auth-switch" href={(registering ? '/console/' : '/console/?mode=register') + window.location.hash}>
           {registering ? '已有账号？登录' : '还没有账号？注册'}
         </a>
       </section>

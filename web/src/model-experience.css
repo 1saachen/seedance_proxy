@@ -61,6 +61,34 @@
 
 .experience-reference pre:focus-visible { outline-offset: -4px; }
 
+.experience-submit-actions,
+.experience-charge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.7rem;
+}
+
+.experience-submit-actions small,
+.experience-code-head small { color: var(--muted); }
+
+.experience-price {
+  display: grid;
+  width: 100%;
+  gap: 0.3rem;
+  padding-block: 0.65rem;
+  border-block: 1px solid var(--line);
+}
+
+.experience-price > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem; }
+.experience-price strong, .experience-charge strong { color: var(--navy); font-variant-numeric: tabular-nums; }
+.experience-price small, .experience-charge { color: var(--muted); font-size: 0.85rem; }
+.experience-price button { justify-self: start; }
+.experience-charge { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid var(--line); }
+.playground-result .experience-charge { margin-inline: 1.2rem; }
+.experience-charge strong { margin-inline-start: 0.35rem; }
+.experience-charge button { padding: 0; border: 0; background: transparent; color: var(--blue); font: inherit; text-decoration: underline; }
+
 .experience-examples { padding: 0 1.05rem; list-style: none; }
 
 .experience-examples li {

@@ -13,20 +13,25 @@ const Wallet = lazy(() => import('./wallet.jsx'));
 
 const navigation = [
   {
-    label: '使用',
+    label: '工作空间',
     items: [
-      { id: 'overview', label: '概览', mark: '◫', description: '查看当前项目的接入状态和本月用量。' },
-      { id: 'api', label: 'API 接入', mark: '⌘', description: '管理业务 API Key，接入火山方舟模型。' },
-      { id: 'models', label: '模型体验', mark: '◇', description: '使用项目 API Key 体验文本回复和图片生成。' },
-      { id: 'playground', label: '视频体验', mark: '▷', description: '提交视频生成请求并查看结果。', seedanceOnly: true },
+      { id: 'overview', label: '项目概览', mark: '◫' },
+      { id: 'models', label: '语言与生图', mark: '◇', description: '选择豆包 Seed 或 Seedream，调试提示词和请求参数。' },
+      { id: 'api', label: 'API 接入', mark: '⌘', description: '管理项目密钥，连接你的应用。' },
     ],
   },
   {
-    label: '记录',
+    label: '项目账户',
     items: [
-      { id: 'tasks', label: '视频任务', mark: '▤', description: '按任务 ID、提交时间和状态查询本项目的视频记录。', seedanceOnly: true },
       { id: 'billing', label: '用量与账单', mark: '≋' },
       { id: 'wallet', label: '账户充值', mark: '¥' },
+    ],
+  },
+  {
+    label: '已授权能力',
+    items: [
+      { id: 'playground', label: '视频体验', mark: '▷', description: '提交视频生成请求并查看结果。', seedanceOnly: true },
+      { id: 'tasks', label: '视频任务', mark: '▤', description: '按任务 ID、提交时间和状态查询本项目的视频记录。', seedanceOnly: true },
     ],
   },
 ];
@@ -50,6 +55,7 @@ function readRoute() {
   const [id, query] = window.location.hash.slice(1).split('?');
   const section = sections.find((item) => item.id === id) ?? sections[0];
   const params = new URLSearchParams(query);
+  if (section.id === 'models') return { section, modelKind: params.get('type') === 'image' ? 'image' : 'text' };
   const day = section.id === 'billing' ? params.get('day') : null;
   if (/^2\d{3}-\d{2}-\d{2}$/.test(day ?? '')) {
     const date = new Date(`${day}T00:00:00Z`);
@@ -124,6 +130,20 @@ function Overview({ customer, keys, month, onExpired }) {
   const usage = useRemote(load, onExpired);
   return (
     <>
+      <section className="product-launchers" aria-label="项目模型">
+        <a className="product-entry language-entry" href="#models?type=text">
+          <span className="product-family" lang="en">Doubao Seed</span>
+          <h2>语言模型</h2>
+          <p>对话、长文摘要与代码生成</p>
+          <span className="product-link">开始对话 <span aria-hidden="true">↗</span></span>
+        </a>
+        <a className="product-entry image-entry" href="#models?type=image">
+          <span className="product-family" lang="en">Seedream</span>
+          <h2>生图模型</h2>
+          <p>从提示词或参考图生成图像</p>
+          <span className="product-link">生成图片 <span aria-hidden="true">↗</span></span>
+        </a>
+      </section>
       <section className="panel overview-usage" aria-labelledby="month-heading">
         <div className="panel-head">
           <div>
@@ -134,41 +154,20 @@ function Overview({ customer, keys, month, onExpired }) {
         </div>
         <LoadState state={usage}>{({ summary }) => <UsageSummary summary={summary} />}</LoadState>
       </section>
-      <section className="panel spend-panel" aria-labelledby="spend-heading">
-        <div className="panel-head">
-          <div>
-            <h2 id="spend-heading">近 7 日折后费用</h2>
-            <p>按北京时间的调用创建日期归集，包含当日。</p>
-          </div>
-        </div>
-        <LoadState state={usage}>{({ spendTrend }) => <SpendTrend trend={spendTrend} />}</LoadState>
-      </section>
       <div className="overview-layout">
-        <section className="panel" aria-labelledby="overview-heading">
+        <section className="panel spend-panel" aria-labelledby="spend-heading">
           <div className="panel-head">
             <div>
-              <h2 id="overview-heading">开始接入模型</h2>
-              <p>创建密钥后，在工作台体验或从应用发起 API 请求。</p>
+              <h2 id="spend-heading">近 7 日折后费用</h2>
+              <p>按北京时间的调用创建日期归集，包含当日。</p>
             </div>
           </div>
-          <ol className="onboarding-steps" role="list">
-            <li>
-              <div><h3>创建项目 API Key</h3><p>创建业务 Key，供本地工具、脚本或应用调用。</p></div>
-              <a className="button primary" href="#api">管理密钥</a>
-            </li>
-            <li>
-              <div><h3>体验文本和图片</h3><p>选择模型，输入提示词并生成文本或图片。</p></div>
-              <a className="button secondary" href="#models">进入模型体验</a>
-            </li>
-            <li>
-              <div><h3>查询调用用量</h3><p>按日期、模型或业务 Key 查询项目用量。</p></div>
-              <a className="button secondary" href="#billing?usage=1">查看调用记录</a>
-            </li>
-          </ol>
+          <LoadState state={usage}>{({ spendTrend }) => <SpendTrend trend={spendTrend} />}</LoadState>
         </section>
         <section className="panel project-panel" aria-labelledby="scope-heading">
           <div className="panel-head">
             <h2 id="scope-heading">项目详情</h2>
+            <a href="#api">管理密钥</a>
           </div>
           <dl className="project-details">
             <div><dt>账号</dt><dd>{customer.email}</dd></div>
@@ -843,7 +842,7 @@ export function Workspace({ session, onSessionEnded }) {
       </header>
       <aside className="workspace-sidebar">
         <nav aria-label="客户工作台">
-          {navigation.map(({ label, items }) => (
+          {navigation.filter(({ items }) => seedanceEnabled || items.some(item => !item.seedanceOnly)).map(({ label, items }) => (
             <div key={label} className="workspace-nav-group">
               <p>{label}</p>
               {items.filter((item) => seedanceEnabled || !item.seedanceOnly).map((item) => (
@@ -879,7 +878,7 @@ export function Workspace({ session, onSessionEnded }) {
           </>
         )}
         {section.id === 'models' && (
-          <ModelPlayground csrfToken={session.csrfToken} onExpired={onSessionEnded} onKeysChanged={keys.refresh} />
+          <ModelPlayground initialKind={route.modelKind} csrfToken={session.csrfToken} onExpired={onSessionEnded} onKeysChanged={keys.refresh} />
         )}
         {seedanceEnabled && (
           <Suspense fallback={section.seedanceOnly ? <p role="status">正在加载…</p> : null}>

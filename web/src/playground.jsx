@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { customerApi, projectSpendErrorMessage, requestErrorMessage } from './api.js';
 import { ExperienceKeyOptions, businessKeyPattern, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
-import { ExperienceFrame } from './model-experience.jsx';
+import { CopyCurrentRequest, ExperienceFrame } from './model-experience.jsx';
+import { currentModelCommand } from './model-experience-content.js';
+import { CallCharge, PriceEstimate } from './experience-pricing.jsx';
 import {
-  createVideoRun, getVideoTask, httpsVideoUrl, listVideoModels, mediaKinds, submitVideoRun, waitForPoll,
+  createVideoRun, getVideoTask, httpsVideoUrl, listVideoModels, mediaKinds, previewVideoModels, submitVideoRun, videoRequestBody, waitForPoll,
 } from './playground-api.js';
 import { formatDate, formatNumber, Status } from './workbench-format.jsx';
 import './playground.css';
@@ -449,6 +451,7 @@ function CurrentVideo({ active, job, busy, onContinue, onEnd }) {
           {job.status === 'succeeded' && <div><dt>输出 Token</dt><dd>{formatNumber(job.task?.usage?.completion_tokens)}</dd></div>}
         </dl>
       )}
+      {completed && <CallCharge id={job.id} />}
       {job?.message && <p className={`message ${job.error ? 'error' : 'notice'} playground-result-message`} role={job.error ? 'alert' : 'status'}>{job.message}</p>}
       {job?.showTaskHistory && (
         <div className="playground-preview-actions"><a className="button secondary" href="#tasks">查看视频任务</a></div>
@@ -471,6 +474,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const [chosenModel, setChosenModel] = useState('');
   const [prompt, setPrompt] = useState('');
   const [media, setMedia] = useState([]);
+  const [preparedReferences, setPreparedReferences] = useState({});
   const [duration, setDuration] = useState('4');
   const [autoDuration, setAutoDuration] = useState(false);
   const [referenceTaskType, setReferenceTaskType] = useState('reference');
@@ -481,7 +485,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const operation = useRef(null);
   const current = useRef(null);
   const catalog = useVideoModels(active, videoKey);
-  const models = catalog.models ?? [];
+  const models = videoKey ? (catalog.models ?? []) : previewVideoModels;
   const model = models.find(({ id }) => id === chosenModel) ?? models[0];
   const resolutions = model?.resolutions ?? [];
   const resolution = chooseResolution(resolutions, chosenResolution);
@@ -493,9 +497,28 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   const manualSeconds = Number(duration);
   const seconds = useAutoDuration ? -1 : manualSeconds;
   const mediaProblem = getMediaProblem(model, media);
-  const ready = Boolean(videoKey && model && prompt.trim() && !mediaProblem &&
+  const validSettings = Boolean(model && !mediaProblem &&
     (useAutoDuration || (Number.isInteger(manualSeconds) && manualSeconds >= 4 && manualSeconds <= model.maxDuration)));
+  const ready = Boolean(videoKey && validSettings && prompt.trim());
   const locked = busy || Boolean(job?.continuable);
+  const options = {
+    ...(ratio && { ratio }),
+    ...(settings.audio && { generate_audio: settings.audio === 'on' }),
+    ...(settings.watermark && { watermark: settings.watermark === 'on' }),
+    ...(model?.allowsOutputFormat && settings.outputFormat && { output_format: settings.outputFormat }),
+    ...(taskType && { omni_reference_task_type: taskType }),
+  };
+  const draft = {
+    model: model?.id, prompt: prompt.trim(), duration: seconds, resolution, options,
+    media: media.map((item) => ({ ...item, reference: preparedReferences[item.id] })),
+  };
+  const request = validSettings && draft.prompt
+    ? currentModelCommand('video', videoRequestBody(draft, { preview: true }))
+    : null;
+  const estimate = active && validSettings ? {
+    modality: 'video', model: model.id, duration: seconds, resolution,
+    ...(ratio && { ratio }), ...(taskType && { taskType }), hasVideoInput: media.some(({ kind }) => kind === 'Video'),
+  } : null;
 
   useEffect(() => () => operation.current?.abort(), [active]);
 
@@ -540,6 +563,8 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
       await submitVideoRun(videoKey, run, signal, (step, number, count) => {
         const name = stepNames[step];
         setJob({ step: count > 1 ? `${name}（${number}/${count}）` : name });
+      }, (id, reference) => {
+        setPreparedReferences((previous) => ({ ...previous, [id]: reference }));
       });
       setJob({ id: run.taskId, status: run.lastTask?.status ?? 'queued', task: run.lastTask });
       const deadline = Date.now() + 600_000;
@@ -586,15 +611,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   function startVideo(event) {
     event.preventDefault();
     if (!ready || locked || operation.current) return;
-    const { audio, watermark, outputFormat } = settings;
-    const options = {
-      ...(ratio && { ratio }),
-      ...(audio && { generate_audio: audio === 'on' }),
-      ...(watermark && { watermark: watermark === 'on' }),
-      ...(model.allowsOutputFormat && outputFormat && { output_format: outputFormat }),
-      ...(taskType && { omni_reference_task_type: taskType }),
-    };
-    const run = createVideoRun({ model: model.id, prompt: prompt.trim(), duration: seconds, resolution, media, options });
+    const run = createVideoRun(draft);
     current.current = run;
     setJob(null);
     void runVideo(run);
@@ -606,6 +623,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
 
   function changeMedia(next) {
     if (!next.some(({ kind }) => kind === 'Video')) setReferenceTaskType('reference');
+    setPreparedReferences((previous) => Object.fromEntries(next.filter(({ id }) => previous[id]).map(({ id }) => [id, previous[id]])));
     setMedia(next);
   }
 
@@ -616,7 +634,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
   }
 
   return (
-    <ExperienceFrame mode="video" model={model?.id} onApplyExample={setPrompt} examplesDisabled={locked}>
+    <ExperienceFrame mode="video" model={model?.id} request={request} onApplyExample={setPrompt} examplesDisabled={locked}>
       <VideoKey active={active} csrfToken={csrfToken} onExpired={onExpired} videoKey={videoKey} expiresAt={videoKeyExpiresAt}
         onKeyChange={changeVideoKey} onKeysChanged={onKeysChanged} working={busy} connectionError={keyError} />
       <div className="playground-layout">
@@ -637,7 +655,7 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                   {!models.length && <option value="">{!videoKey ? '连接 API Key 后选择' : '选择模型'}</option>}
                   {models.map(({ id }) => <option value={id} key={id}>{modelLabels[id] ?? id}</option>)}
                 </select>
-                {models.length > 0 && <p className="playground-hint">当前 Key 可体验 {models.length} 款视频模型。</p>}
+                {models.length > 0 && <p className="playground-hint">{videoKey ? `当前 Key 可体验 ${models.length} 款视频模型。` : '可先预览参数和费用，连接项目 Key 后确认可用模型。'}</p>}
                 {videoKey && !catalog.error && !models.length && (
                   <p className="playground-hint" role="status">{catalog.models ? '当前没有可用的 Seedance 模型。' : '正在加载模型…'}</p>
                 )}
@@ -702,9 +720,12 @@ export function Playground({ active = true, csrfToken, onExpired, videoKey, setV
                 <VideoToggle id="playground-audio" label="生成音频" value={settings.audio} onChange={(value) => changeOption('audio', value)} />
               </div>
               <VideoAdvancedOptions settings={settings} change={changeOption} allowsOutputFormat={model?.allowsOutputFormat} />
-              <div className="playground-submit">
+              <PriceEstimate inputs={estimate} csrfToken={csrfToken} />
+              <div className="playground-submit experience-submit-actions">
                 <button className="button primary" disabled={!ready} type="submit">生成视频</button>
+                <CopyCurrentRequest request={request} />
               </div>
+              {request?.note && <p className="playground-hint">{request.note}</p>}
             </fieldset>
           </form>
         </section>

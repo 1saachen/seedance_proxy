@@ -3,9 +3,10 @@ import { customerApi, projectSpendErrorMessage, requestErrorMessage } from './ap
 import { businessKeyPattern, ExperienceKeyOptions, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { httpsImageUrl, modelApi } from './model-api.js';
-import { MODEL_EXPERIENCE_PREVIEW_MODELS } from './model-experience-content.js';
-import { ExperienceFrame } from './model-experience.jsx';
-import { customImageSizeError, imageSizeLimits } from './model-image-size.js';
+import { currentModelCommand, modelRequestDraft, MODEL_EXPERIENCE_PREVIEW_MODELS } from './model-experience-content.js';
+import { CopyCurrentRequest, ExperienceFrame } from './model-experience.jsx';
+import { CallCharge, PriceEstimate } from './experience-pricing.jsx';
+import { imageSizeLimits } from './model-image-size.js';
 import { formatDate, formatNumber } from './workbench-format.jsx';
 import './model-playground.css';
 
@@ -130,13 +131,14 @@ function ImageSettings({ model, settings, onChange }) {
   );
 }
 
-export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
+export function ModelPlayground({ csrfToken, onExpired, onKeysChanged, initialKind = 'text' }) {
   const [inputKey, setInputKey] = useState('');
   const [inputExpiresAt, setInputExpiresAt] = useState(null);
   const [activeKey, setActiveKey] = useState(null);
   const [createdKey, setCreatedKey] = useState(null);
   const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModel, setSelectedModel] = useState(() => MODEL_EXPERIENCE_PREVIEW_MODELS.find(({ type }) => type === initialKind)?.id ?? '');
+  const lastRouteKind = useRef(initialKind);
   const [prompts, setPrompts] = useState({ text: '', image: '' });
   const [textSettings, setTextSettings] = useState({ maxTokens: '', temperature: '', topP: '', thinking: '' });
   const [imageSettings, setImageSettings] = useState({ imageUrl: '', size: '', customSize: '', outputFormat: '', watermark: '' });
@@ -151,7 +153,8 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const advanced = useRef(null);
 
   const catalog = activeKey ? models : MODEL_EXPERIENCE_PREVIEW_MODELS;
-  const choice = catalog.find(({ id }) => id === selectedModel) ?? catalog[0];
+  const preferredKind = MODEL_EXPERIENCE_PREVIEW_MODELS.find(({ id }) => id === selectedModel)?.type ?? initialKind;
+  const choice = catalog.find(({ id }) => id === selectedModel) ?? catalog.find(({ type }) => type === preferredKind) ?? catalog[0];
   const model = choice?.id ?? '';
   const mode = choice?.type ?? 'text';
   const imageMode = mode === 'image';
@@ -159,10 +162,35 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   const textModels = catalog.filter(({ type }) => type === 'text');
   const imageModels = catalog.filter(({ type }) => type === 'image');
   const maxPromptLength = imageMode ? 8000 : 32768;
-  const { imageUrl, size, customSize, outputFormat, watermark } = imageSettings;
+  const { imageUrl, size, outputFormat, watermark } = imageSettings;
   const hasAdvancedSettings = (imageMode ? [imageUrl, size, outputFormat, watermark] : Object.values(textSettings)).some(Boolean);
+  const draft = modelRequestDraft(mode, { model, prompt, textSettings, imageSettings });
+  const body = draft.body;
+  const request = prompt.trim() ? currentModelCommand(mode, body) : null;
+  let estimate = null;
+  let assumption;
+  if (body && imageMode) {
+    estimate = { modality: mode, model, inputImages: body.image ? 1 : 0, size: body.size };
+  } else if (body) {
+    // Approximate ordinary ASCII at four characters per token and other code points at one.
+    const promptText = prompt.trim();
+    const inputTokens = promptText
+      ? Math.ceil(Array.from(promptText).reduce((sum, char) => sum + (char.codePointAt(0) < 128 ? 0.25 : 1), 0))
+      : 1000;
+    const outputTokens = body.max_tokens ?? 512;
+    estimate = { modality: mode, model, inputTokens, outputTokens };
+    assumption = promptText
+      ? '输入量按提示词长度粗估，输出量用于试算。'
+      : '此处展示用量示例。填写提示词后按当前输入估算。';
+  }
 
   useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    if (lastRouteKind.current === initialKind || pending) return;
+    lastRouteKind.current = initialKind;
+    const target = catalog.find(({ type }) => type === initialKind);
+    if (target && mode !== initialKind) selectModel(target.id);
+  }, [initialKind, catalog, mode, pending]);
   useEffect(() => {
     if (!activeKey && restoreKeyFocus.current) {
       restoreKeyFocus.current = false;
@@ -172,6 +200,12 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
 
   function changePrompt(value) {
     setPrompts((previous) => ({ ...previous, [mode]: value }));
+  }
+
+  function selectModel(id) {
+    setSelectedModel(id);
+    setResult(null);
+    setError('');
   }
 
   async function action(kind, callback) {
@@ -250,34 +284,15 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
       setError('请将提示词缩短到 ' + maxPromptLength + ' 个字符以内。');
       return;
     }
-    const { maxTokens, temperature, topP, thinking } = textSettings;
-    const reference = imageMode && imageUrl.trim() ? httpsImageUrl(imageUrl.trim()) : null;
-    if (imageMode && imageUrl.trim() && !reference) {
-      setError('请输入公开的 HTTPS 参考图地址。');
+    if (!body) {
+      setError(draft.problem);
       advanced.current.open = true;
       return;
-    }
-    const outputSize = size === 'custom' ? customSize.trim() : size;
-    if (imageMode && size === 'custom') {
-      const sizeProblem = customImageSizeError(outputSize, model);
-      if (sizeProblem) {
-        setError(sizeProblem);
-        advanced.current.open = true;
-        return;
-      }
     }
     action('generate', async (signal) => {
       setResult(null);
       setResultView('preview');
       if (imageMode) {
-        const body = {
-          model,
-          prompt: prompt.trim(),
-          ...(reference ? { image: reference } : {}),
-          ...(outputSize ? { size: outputSize } : {}),
-          ...(outputFormat ? { output_format: outputFormat } : {}),
-          ...(watermark !== '' ? { watermark: watermark === 'true' } : {}),
-        };
         const fingerprint = JSON.stringify(body);
         if (retry.current?.fingerprint !== fingerprint) retry.current = { fingerprint, id: crypto.randomUUID() };
         const response = await modelApi.image(activeKey.secret, body, retry.current.id, signal);
@@ -289,14 +304,6 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
         retry.current = null;
         setResult({ type: mode, urls: images.map(({ url }) => url), response: { ...response, data: images } });
       } else {
-        const body = {
-          model,
-          messages: [{ role: 'user', content: prompt.trim() }],
-          ...(maxTokens !== '' ? { max_tokens: Number(maxTokens) } : {}),
-          ...(temperature !== '' ? { temperature: Number(temperature) } : {}),
-          ...(topP !== '' ? { top_p: Number(topP) } : {}),
-          ...(thinking ? { thinking: { type: thinking } } : {}),
-        };
         const response = await modelApi.chat(activeKey.secret, body, signal);
         const content = response.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('No text content');
@@ -318,7 +325,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
   }
 
   return (
-    <ExperienceFrame mode={mode} model={model} onApplyExample={changePrompt} examplesDisabled={Boolean(pending)}>
+    <ExperienceFrame mode={mode} model={model} request={request} onApplyExample={changePrompt} examplesDisabled={Boolean(pending)}>
       <div className="model-playground">
         {!activeKey && (
           <ExperienceKeyOptions draft={inputKey} inputRef={keyInput} activity={pending} createDisabled={Boolean(createdKey)}
@@ -350,11 +357,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
                     {model && <span className="model-kind-badge">{modelTypes[mode]}生成</span>}
                   </div>
                   <select id="experience-model" value={model} disabled={!model} aria-describedby="model-catalog-counts"
-                    onChange={(event) => {
-                      setSelectedModel(event.target.value);
-                      setResult(null);
-                      setError('');
-                    }}>
+                    onChange={(event) => selectModel(event.target.value)}>
                     {!model && <option value="">项目暂无可用模型</option>}
                     {[textModels, imageModels].map((group) => {
                       if (!group.length) return null;
@@ -386,9 +389,14 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
                     : <TextSettings settings={textSettings}
                       onChange={(name, value) => setTextSettings((settings) => ({ ...settings, [name]: value }))} />}
                 </details>
-                <button className="button primary" type="submit" disabled={!activeKey || !model || !prompt.trim()}>
-                  {pending === 'generate' ? '正在生成…' : imageMode ? '生成图片' : '生成文本'}
-                </button>
+                <PriceEstimate inputs={estimate} csrfToken={csrfToken} assumption={assumption} emptyMessage={draft.problem || '填写提示词后可预估费用。'} />
+                <div className="experience-submit-actions">
+                  <button className="button primary" type="submit" disabled={!activeKey || !model || !prompt.trim()}>
+                    {pending === 'generate' ? '正在生成…' : imageMode ? '生成图片' : '生成文本'}
+                  </button>
+                  <CopyCurrentRequest request={request} />
+                </div>
+                {request?.note && <p className="model-field-hint">{request.note}</p>}
               </fieldset>
             </form>
             {activeKey && error && <p className="message error" role="alert">{error}</p>}
@@ -404,7 +412,10 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged }) {
               </div>
             )}
           </div>
-          <div className="model-panel-body"><Answer output={result} busy={pending === 'generate'} view={resultView} imageMode={imageMode} /></div>
+          <div className="model-panel-body">
+            <Answer output={result} busy={pending === 'generate'} view={resultView} imageMode={imageMode} />
+            {result && <CallCharge id={result.response.id} />}
+          </div>
         </section>
       </div>
     </ExperienceFrame>

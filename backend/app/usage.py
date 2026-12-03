@@ -196,6 +196,37 @@ def project_usage(
     }
 
 
+@router.get("/usage/calls/{call_id}/charge")
+def customer_call_charge(
+    call_id: str, request: Request, customer: Annotated[CustomerPrincipal, Depends(require_customer)],
+) -> dict:
+    with request.app.state.db.connect() as connection:
+        row = connection.execute("""
+            WITH completed AS (
+                SELECT c.id, c.project_id, c.key_id, c.created_at, b.status, b.amount_micros
+                FROM general_model_calls c LEFT JOIN general_model_charges b
+                    ON (b.request_id, b.project_id, b.key_id) = (c.id, c.project_id, c.key_id)
+                WHERE c.project_id = :project AND c.id = :id AND c.status = 'succeeded'
+                UNION ALL
+                SELECT v.id, v.project_id, v.key_id, CAST(strftime('%s', v.created_at) AS INTEGER),
+                       b.status, b.amount_micros
+                FROM video_tasks v JOIN project_seedance_access a ON a.project_id = v.project_id
+                LEFT JOIN video_charges b
+                    ON (b.task_id, b.project_id, b.key_id) = (v.id, v.project_id, v.key_id)
+                WHERE v.project_id = :project AND v.id = :id AND v.status = 'succeeded'
+            )
+            SELECT COALESCE(c.status, CASE WHEN (
+                SELECT enabled FROM project_billing_terms
+                WHERE project_id = c.project_id AND effective_at <= c.created_at
+                ORDER BY effective_at DESC LIMIT 1
+            ) THEN 'pending' ELSE 'unbilled' END) AS status, c.amount_micros
+            FROM completed c JOIN business_keys k ON (k.id, k.project_id) = (c.key_id, c.project_id)
+        """, {"project": customer.project_id, "id": call_id}).fetchone()
+    if row is None:
+        raise HTTPException(404, {"code": "call_not_found", "message": "未找到此调用的结算记录"})
+    return {"id": call_id, "status": row["status"], "amount": _yuan(row["amount_micros"])}
+
+
 @router.get("/usage")
 def customer_usage(
     request: Request,

@@ -130,6 +130,8 @@ export async function listVideoModels(key, signal) {
   return [...models.values()];
 }
 
+export const previewVideoModels = Object.keys(legacyVideoModels).map((id) => readVideoModel(id));
+
 export async function getVideoTask(key, id, signal) {
   readId(id, taskIdPattern);
   const result = await request(key, `${tasksPath}/${encodeURIComponent(id)}`, { signal });
@@ -151,7 +153,10 @@ export function createVideoRun({ model, prompt, duration, resolution, media, opt
     model, prompt, duration, resolution, requestId,
     options: Object.freeze(requestOptions),
     groupName: `视频体验 ${requestId}`,
-    media: media.map(({ file, kind }) => ({ file, kind, uploadKey: crypto.randomUUID() })),
+    media: media.map(({ id, file, kind, reference }) => ({
+      id, file, kind, uploadKey: crypto.randomUUID(),
+      ...(/^asset:\/\/ast_[0-9a-f]{32}$/.test(reference ?? '') && { reference }),
+    })),
   };
 }
 
@@ -227,16 +232,22 @@ async function waitForAsset(key, assetId, signal) {
   throw new VideoApiError('asset_timeout');
 }
 
-function referenceContent(item) {
-  const kind = item.kind.toLowerCase();
-  const field = `${kind}_url`;
-  return { type: field, [field]: { url: item.reference }, role: `reference_${kind}` };
+export function videoRequestBody(run, { preview = false } = {}) {
+  const content = [{ type: 'text', text: run.prompt }];
+  for (const [index, item] of run.media.entries()) {
+    const kind = item.kind.toLowerCase();
+    const field = `${kind}_url`;
+    const reference = item.reference || (preview && `asset://<${item.kind.toUpperCase()}_ASSET_ID_${index + 1}>`);
+    if (!reference) throw new VideoApiError('asset_not_active');
+    content.push({ type: field, [field]: { url: reference }, role: `reference_${kind}` });
+  }
+  return { model: run.model, content, duration: run.duration, resolution: run.resolution, ...run.options };
 }
 
-export async function submitVideoRun(key, run, signal, onStep) {
+export async function submitVideoRun(key, run, signal, onStep, onAssetReady) {
   if (run.taskId) return run.taskId;
   signal.throwIfAborted();
-  if (run.media.length && !run.groupId) {
+  if (run.media.some((item) => !item.reference) && !run.groupId) {
     onStep('group');
     run.groupId = await getOrCreateGroup(key, run, signal);
   }
@@ -254,14 +265,9 @@ export async function submitVideoRun(key, run, signal, onStep) {
     }
     onStep('asset', index + 1, run.media.length);
     item.reference = await waitForAsset(key, item.assetId, signal);
+    onAssetReady?.(item.id, item.reference);
   }
-  const body = {
-    model: run.model,
-    content: [{ type: 'text', text: run.prompt }, ...run.media.map(referenceContent)],
-    duration: run.duration,
-    resolution: run.resolution,
-    ...run.options,
-  };
+  const body = videoRequestBody(run);
   onStep('submit');
   signal.throwIfAborted();
   const wasUncertain = run.submissionUncertain;

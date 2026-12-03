@@ -5,7 +5,7 @@ import json
 import re
 import sqlite3
 
-from .billing import BASIS_POINTS, MAX_TOKENS, SQLITE_MAX_INTEGER, TOKEN_UNIT
+from .billing import MAX_TOKENS, SQLITE_MAX_INTEGER, TOKEN_UNIT, charge_amounts
 from .volcengine_prices import GENERAL_METERS, GENERAL_PRICE_UNITS, MICROS_PER_YUAN
 
 
@@ -90,8 +90,11 @@ def _quantities(
             "cached_input_tokens": cached,
             "output_tokens": usage["output_tokens"],
         }
-    inputs = usage["input_images"]
     pixels = image_output_pixels(size_data, usage["generated_images"])
+    return image_quantities(meters, usage["input_images"], pixels)
+
+
+def image_quantities(meters: dict[str, str], inputs: int | None, pixels: list[int] | None) -> dict[str, int | None]:
     if "additional_input_image" in meters:
         return {
             "additional_input_image": max(0, inputs - 1) if inputs is not None else None,
@@ -108,11 +111,12 @@ def _quantities(
     }
 
 
-def _price_components(
-    connection: sqlite3.Connection, row: sqlite3.Row, quantities: dict[str, int | None], meters: dict[str, str],
+def price_components(
+    connection: sqlite3.Connection, modality: str, upstream_model: str, price_at: int, quantities: dict[str, int | None],
     previous: dict[str, dict],
 ) -> tuple[list[dict], int | None]:
-    unit = GENERAL_PRICE_UNITS[row["modality"]]
+    meters = GENERAL_METERS[modality][upstream_model]
+    unit = GENERAL_PRICE_UNITS[modality]
     multiplier = 1 if unit == "million_tokens" else TOKEN_UNIT
     numerator = 0
     missing_price = False
@@ -129,7 +133,7 @@ def _price_components(
                 SELECT id, unit_price_micros FROM general_model_prices
                 WHERE modality = ? AND upstream_model = ? AND meter = ? AND effective_at <= ?
                 ORDER BY effective_at DESC LIMIT 1
-            """, (row["modality"], row["upstream_model"], meter, row["created_at"])).fetchone()
+            """, (modality, upstream_model, meter, price_at)).fetchone()
             if rate is None:
                 missing_price = True
                 continue
@@ -152,7 +156,9 @@ def _pricing(
     quantities = _quantities(meters, row["modality"], usage, row["image_sizes_json"])
     if quantities.keys() != meters.keys():
         return [], "missing_pricing_dimensions", None, None
-    components, numerator = _price_components(connection, row, quantities, meters, previous)
+    components, numerator = price_components(
+        connection, row["modality"], row["upstream_model"], row["created_at"], quantities, previous,
+    )
     if None in quantities.values():
         known_image_counts = row["modality"] == "image" and None not in (usage["input_images"], usage["generated_images"])
         return components, "missing_pricing_dimensions" if known_image_counts else "missing_usage", None, None
@@ -161,10 +167,7 @@ def _pricing(
     if row["settled_at"] is None:
         return components, "missing_settlement", None, None
 
-    # Round the exact sum of meter costs and the exact discounted cost separately.
-    listed = (numerator + TOKEN_UNIT // 2) // TOKEN_UNIT
-    denominator = TOKEN_UNIT * BASIS_POINTS
-    amount = (numerator * payable_bps + denominator // 2) // denominator
+    listed, amount = charge_amounts(numerator, payable_bps)
     if listed > SQLITE_MAX_INTEGER:
         return components, "amount_overflow", None, None
     return components, None, listed, amount

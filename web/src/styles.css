@@ -310,6 +310,19 @@ button:disabled {
   min-height: 100dvh;
   background: var(--fog);
 }
+:is(.workspace, .auth-page) {
+  --text: #19343b;
+  --navy: #122c32;
+  --muted: #4c656c;
+  --blue: #194e5b;
+  --blue-hover: #0c3944;
+  --tint: #e3f1f0;
+  --line: #d4e0e0;
+  --fog: #f5f8f7;
+  color: var(--text);
+  background: var(--fog);
+  font-family: 'Instrument Sans', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
 .auth-page > .public-header {
   min-height: 4.2rem;
 }
@@ -337,27 +350,12 @@ button:disabled {
   padding: clamp(1.1rem, 3vw, 1.75rem);
   border: 1px solid var(--line);
   border-radius: 0.65rem;
-  background: #eef2fa;
+  background: var(--tint);
 }
 .auth-access h2 { font-size: 1.1rem; }
 .auth-access p { color: var(--muted); font-size: 0.88rem; }
 .auth-access a { width: fit-content; font-size: 0.86rem; font-weight: 650; }
-.auth-endpoint {
-  display: grid;
-  gap: 0.25rem;
-  margin-block: 0.2rem;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--paper);
-  font-size: 0.83rem;
-}
-.auth-endpoint > span { color: var(--muted); font-size: 0.76rem; }
-.auth-endpoint code span {
-  margin-inline-end: 0.25rem;
-  color: var(--teal);
-  font-weight: 700;
-}
+.auth-access a { padding-block: 0.45rem; text-underline-offset: 0.3em; }
 .auth-card {
   min-width: 0;
   padding: clamp(1.3rem, 4vw, 2.6rem);
@@ -478,7 +476,7 @@ input {
   grid-row: 2;
   padding: 1rem 0.8rem;
   border-right: 1px solid var(--line);
-  background: #fafbfd;
+  background: #f0f5f4;
 }
 .workspace-sidebar nav, .workspace-nav-group {
   display: grid;
@@ -887,43 +885,35 @@ input {
   align-items: start;
   gap: 0.9rem;
 }
-.onboarding-steps {
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-  counter-reset: setup-step;
-}
-.onboarding-steps li {
+.product-launchers {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.7rem;
-  position: relative;
-  padding: 0.85rem 1.2rem 0.85rem 3.7rem;
-  counter-increment: setup-step;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
 }
-.onboarding-steps li + li { border-top: 1px solid var(--line); }
-.onboarding-steps li::before {
-  position: absolute;
-  inset: 0.8rem auto auto 1.2rem;
+.product-entry {
   display: grid;
-  width: 1.7rem;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 0.38rem;
-  background: var(--tint);
-  color: var(--blue-hover);
-  content: counter(setup-step);
-  font: 650 0.8rem var(--mono);
+  justify-items: start;
+  align-content: start;
+  min-height: 13rem;
+  padding: clamp(1.2rem, 2.6vw, 2.25rem);
+  border-radius: 0.8rem;
+  background: #143e49;
+  color: white;
+  text-decoration: none;
 }
-.onboarding-steps h3 { font-size: 0.93rem; }
-.onboarding-steps p { margin-top: 0.2rem; color: var(--muted); font-size: 0.83rem; }
-.onboarding-steps .button {
-  min-height: 2.05rem;
-  justify-self: start;
-  padding: 0.3rem 0.62rem;
-  font-size: 0.81rem;
+.product-family {
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: #f2d584;
+}
+.product-entry h2 { margin-block: 0.4rem; font-size: clamp(1.5rem, 3vw, 2.55rem); }
+.product-entry p { font-size: 0.94rem; }
+.product-link { margin-top: 1.55rem; font-size: 0.9rem; font-weight: 650; }
+.product-link span { margin-left: 0.4rem; }
+.product-entry:hover .product-link { text-decoration: underline; text-underline-offset: 0.25em; }
+.image-entry {
+  background: linear-gradient(90deg, rgb(9 31 39 / 95%), rgb(9 31 39 / 63%) 56%, transparent),
+    url('/coastal-tram.webp') center 57% / cover;
 }
 .metric-strip {
   display: grid;
@@ -1266,7 +1256,9 @@ tbody th {
   .nav-mark {
     display: none;
   }
-  .onboarding-steps li { grid-template-columns: minmax(0, 1fr); }
+  .product-launchers { grid-template-columns: minmax(0, 1fr); }
+  .product-entry { min-height: auto; }
+  .product-link { margin-top: 0.9rem; }
   .panel-head {
     flex-wrap: wrap;
   }

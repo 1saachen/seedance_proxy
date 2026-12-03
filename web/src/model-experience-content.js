@@ -1,3 +1,6 @@
+import { httpsImageUrl } from './model-api.js';
+import { customImageSizeError } from './model-image-size.js';
+
 const modelAliases = {
   text: ['doubao-seed-2.1-lite', 'doubao-seed-2.1-pro'],
   image: ['doubao-seedream-5.5', 'doubao-seedream-5.0-pro'],
@@ -81,6 +84,42 @@ export const MODEL_EXPERIENCE_CONTENT = {
   },
 };
 
+export function modelRequestDraft(mode, { model, prompt, textSettings = {}, imageSettings = {} }) {
+  const text = prompt.trim();
+  if (!model) return {};
+  if (mode === 'text') {
+    const body = { model, messages: [{ role: 'user', content: text }] };
+    for (const [name, field, min, max] of [
+      ['maxTokens', 'max_tokens', 1, 65536], ['temperature', 'temperature', 0, 2], ['topP', 'top_p', 0, 1],
+    ]) {
+      if (!textSettings[name]) continue;
+      const value = Number(textSettings[name]);
+      if (!Number.isFinite(value) || value < min || value > max || (field === 'max_tokens' && !Number.isInteger(value))) {
+        return { problem: '请检查高级参数的数值范围。' };
+      }
+      body[field] = value;
+    }
+    if (textSettings.thinking) body.thinking = { type: textSettings.thinking };
+    return { body };
+  }
+  const { imageUrl, size, customSize, outputFormat, watermark } = imageSettings;
+  const body = { model, prompt: text };
+  if (imageUrl?.trim()) {
+    body.image = httpsImageUrl(imageUrl.trim());
+    if (!body.image) return { problem: '请输入公开的 HTTPS 参考图地址。' };
+  }
+  if (size) {
+    body.size = size === 'custom' ? customSize.trim() : size;
+    if (size === 'custom') {
+      const problem = customImageSizeError(body.size, model);
+      if (problem) return { problem };
+    }
+  }
+  if (outputFormat) body.output_format = outputFormat;
+  if (watermark) body.watermark = watermark === 'true';
+  return { body };
+}
+
 export function buildModelApiExample(mode, { model } = {}) {
   const { endpoint, defaultModel, examples } = MODEL_EXPERIENCE_CONTENT[mode];
   const alias = model || defaultModel;
@@ -95,6 +134,10 @@ export function buildModelApiExample(mode, { model } = {}) {
     body = { model: alias, content: [{ type: 'text', text }], duration: 5, resolution: '720p', ratio: '16:9' };
   }
 
+  return buildRequestCommand(endpoint, body, mode);
+}
+
+function buildRequestCommand(endpoint, body, mode) {
   return [
     'curl -fsS "$BASE_URL' + endpoint + '" \\',
     '  -H "Authorization: Bearer $API_KEY" \\',
@@ -104,4 +147,14 @@ export function buildModelApiExample(mode, { model } = {}) {
     JSON.stringify(body, null, 2),
     'JSON',
   ].join('\n');
+}
+
+export function currentModelCommand(mode, body) {
+  if (!body) return null;
+  let note = '';
+  if (mode === 'image' && body.image) note = '命令包含当前参考图地址，请按需分享。';
+  if (mode === 'video' && body.content.some((item) => item[item.type]?.url?.includes('<'))) {
+    note = '请先登记本地参考素材，使用状态为 Active 的本站素材 ID 替换命令中的占位符。';
+  }
+  return { command: buildRequestCommand(MODEL_EXPERIENCE_CONTENT[mode].endpoint, body, mode), note };
 }

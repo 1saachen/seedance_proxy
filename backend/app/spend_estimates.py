@@ -16,10 +16,27 @@ TEXT_LIMITS = {
 }
 DEFAULT_ANSWER_TOKENS = 4096
 
-# Largest W×H among the documented fixed output ratios, covering both Seedance series.
+# Fixed output dimensions from https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh
+VIDEO_RATIO_PIXELS = {
+    "480p": {"16:9": 854 * 480, "4:3": 752 * 560, "1:1": 640**2, "21:9": 992 * 432},
+    "720p": {"16:9": 1280 * 720, "4:3": 1112 * 834, "1:1": 960**2, "21:9": 1470 * 630},
+    "1080p": {"16:9": 1920 * 1080, "4:3": 1664 * 1248, "1:1": 1440**2, "21:9": 2206 * 946},
+    "4k": {"16:9": 3840 * 2160, "4:3": 3326 * 2494, "1:1": 2880**2, "21:9": 4398 * 1886},
+}
+# Existing project budget reservation values. Playground quotes use the selected ratio.
 VIDEO_PIXELS = {"480p": 992 * 432, "720p": 1470 * 630, "1080p": 2206 * 946, "4k": 3326 * 2494}
 VIDEO_FPS = 24
 VIDEO_PIXELS_PER_TOKEN = 1024
+
+
+def video_pixel_range(resolution: str, ratio: str | None, *, seedance_20: bool) -> tuple[int, int]:
+    counts = VIDEO_RATIO_PIXELS[resolution]
+    if seedance_20 and resolution == "480p":
+        counts = {**counts, "16:9": 864 * 496}
+    if ratio in (None, "adaptive"):
+        return min(counts.values()), max(counts.values())
+    landscape = {"9:16": "16:9", "3:4": "4:3"}.get(ratio, ratio)
+    return counts[landscape], counts[landscape]
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:

@@ -96,6 +96,25 @@ def _priced_task(connection, owner, task_id, created_at, status, amount=None, *,
           settled_at if status == "priced" else None))
 
 
+def test_completed_call_charge_requires_project_and_video_access(tmp_path):
+    app = _app(tmp_path / "charges.sqlite")
+    with TestClient(app) as client:
+        first = _owner(client, "first@example.test")
+        other = _owner(client, "other@example.test")
+        url = "/api/customer/usage/calls/vid_example/charge"
+        with app.state.db.connect() as connection:
+            _priced_task(connection, first, "vid_example", "2026-12-01 01:00:00", "priced", 0)
+        client.cookies.clear()
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers=_session(other)).status_code == 404
+        assert client.get(url, headers=_session(first)).json() == {
+            "id": "vid_example", "status": "priced", "amount": "0.000000",
+        }
+        with app.state.db.connect() as connection:
+            set_seedance_access(connection, first[0], False)
+        assert client.get(url, headers=_session(first)).status_code == 404
+
+
 def test_spend_trend_crosses_beijing_month_and_is_independent_of_details(tmp_path, monkeypatch):
     class FrozenDateTime(datetime):
         @classmethod

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildModelApiExample, MODEL_EXPERIENCE_CONTENT } from '../src/model-experience-content.js';
+import { buildModelApiExample, currentModelCommand, modelRequestDraft, MODEL_EXPERIENCE_CONTENT } from '../src/model-experience-content.js';
+import { createVideoRun, submitVideoRun, videoRequestBody } from '../src/playground-api.js';
 
 test('copyable samples match each model API and include retry keys for image and video', () => {
   const samples = {
@@ -21,4 +22,60 @@ test('copyable samples match each model API and include retry keys for image and
     if (mode === 'image') assert.equal(body.prompt, prompt);
     if (mode === 'video') assert.deepEqual(body.content, [{ type: 'text', text: prompt }]);
   }
+});
+
+function copiedBody(mode, body) {
+  return JSON.parse(currentModelCommand(mode, body).command.split("<<'JSON'\n")[1].split('\nJSON')[0]);
+}
+
+test('current commands preserve prompt text and the same typed values as the model request', () => {
+  const prompt = "保留换行\nJSON\n和引号 '\"。";
+  const { body } = modelRequestDraft('text', {
+    model: 'text-test', prompt,
+    textSettings: { maxTokens: '12', temperature: '0', topP: '0.75', thinking: 'disabled' },
+  });
+  assert.deepEqual(copiedBody('text', body), {
+    model: 'text-test', messages: [{ role: 'user', content: prompt }],
+    max_tokens: 12, temperature: 0, top_p: 0.75, thinking: { type: 'disabled' },
+  });
+  const { body: image } = modelRequestDraft('image', {
+    model: 'doubao-seedream-5.5', prompt, imageSettings: {
+      imageUrl: 'https://example.test/t.png', size: 'custom', customSize: '1024x1024', watermark: 'false', outputFormat: 'jpeg',
+    },
+  });
+  assert.deepEqual(copiedBody('image', image), {
+    model: 'doubao-seedream-5.5', prompt, image: 'https://example.test/t.png',
+    size: '1024x1024', output_format: 'jpeg', watermark: false,
+  });
+  const signed = { ...image, image: 'https://example.test/t.png?signature=synthetic' };
+  const exported = currentModelCommand('image', signed);
+  assert.ok(exported.note.includes('参考图地址'));
+  assert.equal(copiedBody('image', signed).image, signed.image);
+  assert.equal(currentModelCommand('image', modelRequestDraft('image', {
+    model: 'doubao-seedream-5.5', prompt, imageSettings: { size: 'custom', customSize: '1x1' },
+  }).body), null);
+});
+
+test('video commands use placeholders until registration, then use the same project asset as submission', async (t) => {
+  const draft = {
+    model: 'doubao-seedance-2.5', prompt: '转身', duration: 4, resolution: '720p',
+    media: [{ file: new File(['fixture'], 'private-fixture.png'), kind: 'Image' }],
+    options: { ratio: '4:3', generate_audio: false, watermark: false },
+  };
+  const pending = videoRequestBody(draft, { preview: true });
+  const { command, note } = currentModelCommand('video', pending);
+  assert.ok(note.includes('Active'));
+  assert.ok(!command.includes('private-fixture'));
+  assert.equal(copiedBody('video', pending).content[1].image_url.url, 'asset://<IMAGE_ASSET_ID_1>');
+  draft.media[0].reference = 'asset://ast_' + 'a'.repeat(32);
+  const ready = videoRequestBody(draft, { preview: true });
+  assert.equal(currentModelCommand('video', ready).note, '');
+  const run = createVideoRun(draft);
+  const request = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    assert.equal(path, '/api/v3/contents/generations/tasks');
+    assert.deepEqual(JSON.parse(options.body), copiedBody('video', ready));
+    return Response.json({ id: 'vid_' + 'b'.repeat(32) });
+  });
+  await submitVideoRun('fixture-only', run, new AbortController().signal, () => {});
+  assert.equal(request.mock.callCount(), 1);
 });
