@@ -102,6 +102,7 @@
 }
 
 .landing-intro h1 {
+  word-break: keep-all;
   color: var(--ink);
   font-size: clamp(2.55rem, 4.9vw, 4.65rem);
   line-height: 1.14;
