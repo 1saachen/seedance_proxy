@@ -240,7 +240,10 @@ class VideoRequest(ModelInput):
     priority: int | None = Field(default=None, ge=0, le=9)
     execution_expires_after: int | None = Field(default=None, ge=3600, le=259200)
     tools: list[VideoTool] | None = Field(default=None, max_length=1)
-    safety_identifier: str | None = Field(default=None, pattern=r"^[!-~]{1,64}$")
+    safety_identifier: str | None = Field(
+        default=None, pattern=r"^[!-~]{1,64}$",
+        description="Stable end-user identifier. When omitted, the relay derives it from the customer account.",
+    )
     callback_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("callback_url")
@@ -428,10 +431,6 @@ async def create_task(
     clean = payload.model_dump(exclude_none=True)
     fingerprint = hashlib.sha256(json.dumps(clean, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     callback_url = clean.pop("callback_url", None)
-    safety_identifier_hash = None
-    if payload.safety_identifier is not None:
-        safety_identifier_hash = hashlib.sha256(f"{principal.project_id}\0{payload.safety_identifier}".encode()).hexdigest()
-        clean["safety_identifier"] = safety_identifier_hash
     if payload.draft:
         clean.setdefault("resolution", "480p")
     if payload.omni_reference_task_type in {"edit", "extend"}:
@@ -465,6 +464,14 @@ async def create_task(
                 return _replay(existing, fingerprint)
         project_spend.require_active(connection, principal.project_id)
         key_limits.enforce_concurrency(connection, principal.key_id)
+        if payload.safety_identifier is None:
+            customer = connection.execute(
+                "SELECT id FROM customer_accounts WHERE project_id = ?", (principal.project_id,),
+            ).fetchone()
+            safety_identifier_source = customer["id"] if customer is not None else principal.project_id
+        else:
+            safety_identifier_source = f"{principal.project_id}\0{payload.safety_identifier}"
+        safety_identifier_hash = hashlib.sha256(safety_identifier_source.encode()).hexdigest()
         result = connection.execute(
             """INSERT INTO video_tasks
                 (id, project_id, key_id, idempotency_key, request_hash, model, status,
@@ -523,6 +530,7 @@ async def create_task(
             unpriced_addons=bool(payload.tools),
         )
     clean["model"] = upstream_model
+    clean["safety_identifier"] = safety_identifier_hash
     upstream_id = None
     status = "submission_unknown"
     try:

@@ -2,6 +2,7 @@ import asyncio
 from base64 import b64decode, b64encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from io import BytesIO
 import json
 from threading import Event
@@ -51,6 +52,11 @@ def _key(client, csrf):
     return {"Authorization": f"Bearer {response.json()['secret']}"}
 
 
+def _account_safety_digest(client):
+    customer_id = client.get("/api/customer/me").json()["customer"]["id"]
+    return sha256(customer_id.encode()).hexdigest()
+
+
 def _no_upstream(request):
     pytest.fail(f"Unexpected upstream {request.method} request")
 
@@ -84,6 +90,7 @@ def test_task_flow_preserves_provider_usage_and_keeps_keys_isolated(tmp_path):
     with _client(tmp_path, upstream) as client:
         assert client.get("/v1/models").status_code == 401
         csrf = _register(client)
+        safety_digest = _account_safety_digest(client)
         owner = _key(client, csrf)
         same_project = _key(client, csrf)
         models = [model for model in client.get("/v1/models", headers=owner).json()["data"] if model["type"] == "video"]
@@ -116,6 +123,7 @@ def test_task_flow_preserves_provider_usage_and_keeps_keys_isolated(tmp_path):
             "duration": 5, "resolution": "720p", "ratio": "16:9",
             "created_at": started, "updated_at": started,
             "usage": {"completion_tokens": 124_102, "total_tokens": 124_102},
+            "safety_identifier": safety_digest,
         }
         assert "provider-task-01" not in response.text
         assert ARK_SECRET not in response.text
@@ -124,6 +132,43 @@ def test_task_flow_preserves_provider_usage_and_keeps_keys_isolated(tmp_path):
         with client.app.state.db.connect() as connection:
             row = connection.execute("SELECT * FROM video_tasks WHERE id=?", (task_id,)).fetchone()
             assert row["settled_at"] and row["output_tokens"] == 124_102 and row["contains_video_input"] == 1
+
+
+def test_default_safety_identifier_is_stable_across_keys_and_preserves_legacy_replay(tmp_path):
+    submissions = []
+
+    def upstream(request):
+        assert request.method == "POST"
+        submissions.append(json.loads(request.content)["safety_identifier"])
+        return httpx.Response(200, json={"id": f"provider-safety-{len(submissions)}"})
+
+    with _client(tmp_path, upstream) as client:
+        csrf = _register(client)
+        alice_digest = _account_safety_digest(client)
+        owner = {**_key(client, csrf), "Idempotency-Key": "safety-test"}
+        second_key = _key(client, csrf)
+        first = client.post(TASKS_PATH, headers=owner, json=PROMPT)
+        assert first.status_code == 200, first.text
+        assert client.post(TASKS_PATH, headers=second_key, json={**PROMPT, "safety_identifier": None}).status_code == 200
+
+        other_key = _key(client, _register(client, "bob"))
+        bob_digest = _account_safety_digest(client)
+        assert client.post(TASKS_PATH, headers=other_key, json=PROMPT).status_code == 200
+        assert submissions == [alice_digest, alice_digest, bob_digest]
+        assert alice_digest != bob_digest
+        assert client.get(TASKS_PATH, headers=owner).json()["items"][0]["safety_identifier"] == alice_digest
+
+        legacy_fingerprint = sha256(json.dumps(PROMPT, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        with client.app.state.db.connect() as connection:
+            connection.execute(
+                "UPDATE video_tasks SET safety_identifier_hash = NULL, request_hash = ? WHERE id = ?",
+                (legacy_fingerprint, first.json()["id"]),
+            )
+        replay = client.post(TASKS_PATH, headers=owner, json=PROMPT)
+        assert replay.status_code == 200, replay.text
+        assert replay.json() == first.json()
+        assert len(submissions) == 3
+        assert "safety_identifier" not in client.get(TASKS_PATH, headers=owner).json()["items"][0]
 
 
 def _media_content(media, count):
@@ -179,6 +224,7 @@ def test_standard_models_create_and_settle_4k_tasks(tmp_path, alias, upstream_mo
             "content": {"video_url": "https://cdn.example.com/4k.mp4"},
             "created_at": started, "updated_at": started,
             "usage": {"completion_tokens": 120},
+            "safety_identifier": _account_safety_digest(client),
         }
         assert calls == ["POST", "GET"]
         with client.app.state.db.connect() as connection:
@@ -266,6 +312,7 @@ def test_variant_catalog_validates_limits_and_settles_using_its_own_model_price(
             "content": {"video_url": "https://cdn.example.com/variant.mp4"},
             "created_at": started, "updated_at": started,
             "usage": {"completion_tokens": 42},
+            "safety_identifier": _account_safety_digest(client),
         }
         assert calls == ["POST", "GET"]
         with client.app.state.db.connect() as connection:
@@ -301,6 +348,7 @@ def test_draft_final_uses_the_same_key_and_preserves_billable_video_input(tmp_pa
 
     with _client(tmp_path, upstream, limit=2) as client:
         csrf = _register(client)
+        safety_digest = _account_safety_digest(client)
         owner = _key(client, csrf)
         other_key = _key(client, csrf)
         project = client.get("/api/customer/me").json()["customer"]["projectId"]
@@ -337,7 +385,7 @@ def test_draft_final_uses_the_same_key_and_preserves_billable_video_input(tmp_pa
         final = client.get(f"{TASKS_PATH}/{final_id}", headers=owner)
         assert final.json()["draft_task_id"] == draft_id
         assert "provider-draft" not in final.text and "provider-final" not in final.text
-        assert len(submissions) == 2
+        assert [body["safety_identifier"] for body in submissions] == [safety_digest, safety_digest]
         with client.app.state.db.connect() as connection:
             rows = connection.execute(
                 "SELECT resolution, status, amount_micros FROM video_charges ORDER BY amount_micros"
@@ -410,6 +458,7 @@ def test_edit_options_and_search_usage_are_validated_and_preserved(tmp_path):
 
     with _client(tmp_path, upstream) as client:
         owner = _key(client, _register(client))
+        project_id = client.get("/api/customer/me").json()["customer"]["projectId"]
         for invalid in (
             {**body, "ratio": "16:9"}, {**body, "duration": 4}, {**body, "content": PROMPT["content"]},
             {**body, "omni_reference_task_type": "extend", "ratio": "9:16"},
@@ -425,7 +474,8 @@ def test_edit_options_and_search_usage_are_validated_and_preserved(tmp_path):
         assert task.json()["output_format"] == "mov"
         assert task.json()["tools"] == searches
         assert task.json()["usage"] == {"completion_tokens": 42, "tool_usage": {"web_search": 0}}
-        assert task.json()["safety_identifier"] == scope_hashes[0]
+        expected = sha256(f"{project_id}\0{options['safety_identifier']}".encode()).hexdigest()
+        assert task.json()["safety_identifier"] == scope_hashes[0] == expected
         assert ARK_SECRET not in task.text and options["safety_identifier"] not in task.text
         other = _key(client, _register(client, "bob"))
         assert client.post(TASKS_PATH, headers=other, json=body).status_code == 200

@@ -373,7 +373,7 @@ else:
                 <tr><td><code>service_tier</code></td><td>字符串</td><td>支持在线推理 <code>default</code>。可以省略。</td></tr>
                 <tr><td><code>priority</code></td><td>整数</td><td>0–9，影响同一接入点的排队顺序。适用于 2.5 标准版与 2.0 系列。</td></tr>
                 <tr><td><code>execution_expires_after</code></td><td>整数</td><td>从提交起计算的超时秒数，3600–259200，方舟默认 172800。</td></tr>
-                <tr><td><code>safety_identifier</code></td><td>字符串</td><td>最多 64 个可见 ASCII 字符，用稳定的匿名值标识应用的终端用户。</td></tr>
+                <tr><td><code>safety_identifier</code></td><td>字符串</td><td>可选。省略时，中转站向方舟发送客户账号 ID 的 SHA-256 摘要。调用方可以提供最多 64 个可见 ASCII 字符来区分自有应用的终端用户，中转站按项目生成摘要后发送。</td></tr>
                 <tr><td><code>callback_url</code></td><td>字符串</td><td>接收任务状态的公网 HTTPS 地址。详见<a href="#callbacks">回调参数与处理方法</a>。</td></tr>
               </tbody>
             </table>
@@ -488,7 +488,7 @@ else:
           <h3 id="get-task">查询单个任务</h3>
           <p class="docs-route"><strong>GET</strong><code>/api/v3/contents/generations/tasks/{id}</code></p>
           <p>使用创建时的有效业务 Key 和本站返回的 <code>vid_…</code>。需要长期查询任务时，请使用长期业务 Key 创建任务。排队或运行中的任务会查询最新状态。终态任务返回已记录的结果。</p>
-          <p>结果可包含实际的 <code>resolution</code>、<code>duration</code>、<code>ratio</code>、<code>output_format</code> 与 <code>framespersecond</code>，以方舟实际返回为准。<code>created_at</code> 和 <code>updated_at</code> 为 Unix 秒。<code>draft</code> 标识样片，<code>draft_task_id</code> 指向本站样片任务。若发送了 <code>safety_identifier</code>，结果中的值为项目范围内的匿名摘要。</p>
+          <p>结果可包含实际的 <code>resolution</code>、<code>duration</code>、<code>ratio</code>、<code>output_format</code> 与 <code>framespersecond</code>，以方舟实际返回为准。<code>created_at</code> 和 <code>updated_at</code> 为 Unix 秒。<code>draft</code> 标识样片，<code>draft_task_id</code> 指向本站样片任务。<code>safety_identifier</code> 是提交方舟时使用的摘要，由 64 个十六进制字符组成。部分历史任务会省略这个字段。</p>
           <figure class="docs-example">
             <figcaption>任务成功响应示例 · JSON</figcaption>
             <pre tabindex="0"><code>{
@@ -498,6 +498,7 @@ else:
   "duration": 5,
   "resolution": "720p",
   "ratio": "16:9",
+  "safety_identifier": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "content": {
     "video_url": "https://media.example.com/generated.mp4"
   },
