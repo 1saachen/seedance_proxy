@@ -120,6 +120,8 @@ pnpm dev
 
 接入 GLM-5.4 时，在 `SEEDANCE_ARK_API_KEY` 所属方舟账号开通 `glm-5-4-261123`。客户请求沿用本站业务 Key，例如 `{"model":"glm-5.4","messages":[{"role":"user","content":"解释二分查找"}]}`。GLM-5.4 始终开启深度思考，可省略 `thinking`，也可传 `{"type":"enabled"}`。`max_completion_tokens` 限制思考和回答的总 Token 数。[方舟模型列表](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-list) · [深度思考](https://ark.volcengine.com/region:cn-beijing/docs/deep-thinking)
 
+GLM-5.4 的普通和流式对话都由中转站自动填写方舟请求体顶层的 `user`。取值为业务 Key 所属客户账号 ID 的 SHA-256 摘要，同一账号更换 Key 后保持一致。历史项目缺少关联账号时，使用项目 ID 的摘要。[方舟 SDK 的对话请求定义](https://github.com/volcengine/ark-runtime-python/blob/0dfa8ba7ca093436baac7f0bbdad8a8a93466afc/src/arkruntime/types/chat/chat_completion_request.py#L111-L114)
+
 两类请求 JSON 上限为 1 MiB。分配足够的客户端和网关超时时间，供方舟生成图片或继续文本流式响应。启用计费的项目按调用创建时生效的平台价和项目折扣计价，文本按实际 Token、图片按参考图及实际生成图片计入月账单。缺少适用价目或必要用量时显示「待计价」。新增别名依赖方舟账号开通对应模型。
 
 同一业务 Key 的文本、图片和视频共用一个并发上限。正在处理的文本或图片请求各占一席，流式对话在完成或断开后释放。已设置的 Key 上限自动适用于共享并发，未设置的 Key 仍不限。并发已满时，新推理请求返回 `429 key_concurrency_exceeded`。模型列表和查询接口不占并发。通过 RPM 检查后，按原幂等键重试图片或视频仍可复用已有请求。

@@ -1,5 +1,6 @@
 import csv
 from datetime import UTC, datetime
+from hashlib import sha256
 from io import StringIO
 import json
 from types import SimpleNamespace
@@ -68,14 +69,18 @@ def test_glm_chat_routes_with_the_project_key_and_settles_the_verified_token_tie
         assert limited.status_code == 429 and limited.json()["detail"]["code"] == "project_budget_exceeded"
         assert not calls
 
-        csrf = {"X-CSRF-Token": client.get("/api/customer/me").json()["csrfToken"]}
+        session = client.get("/api/customer/me").json()
+        csrf = {"X-CSRF-Token": session["csrfToken"]}
         quote = client.post("/api/customer/price-estimate", headers=csrf, json={
             "modality": "text", "model": model, "inputTokens": 200, "outputTokens": 50,
         }).json()
         assert (quote["minMicros"], quote["maxMicros"]) == (2400, 2400)
         result = client.post(chat, headers=business, json={**payload, "max_completion_tokens": 100})
         assert result.status_code == 200, result.text
-        assert calls == [{**payload, "model": upstream, "stream": False, "max_completion_tokens": 100}]
+        assert calls == [{
+            **payload, "model": upstream, "stream": False, "max_completion_tokens": 100,
+            "user": sha256(session["customer"]["id"].encode()).hexdigest(),
+        }]
         body = result.json()
         assert body["model"] == model and body["choices"][0]["message"]["content"] == "答复"
         assert body["usage"] == {"prompt_tokens": 200, "completion_tokens": 50, "total_tokens": 250}

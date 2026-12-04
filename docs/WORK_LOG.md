@@ -13,6 +13,9 @@
 - 北京时间 10:02:15 在 Rich 测试站发布 `glm54-38d806f`。以线上 `10fa3ac` 为基线，定向发布 `38d806f` 的 GLM 对话、价目及工作台费用预估。服务器保留了上一版本、切换前启动文件、发布清单及源码差异包。[模型工作台](https://richproxy.richbest.cn/console/#models?type=text) · [对话手册](https://richproxy.richbest.cn/docs/#chat)
 - 定向候选版通过后端 199 项、前端 42 项测试及 Vite 生产构建。Chromium 用合成账号和模拟方舟验证了业务 Key 连接、模型选择、思考参数锁定、对话回复及 320 像素布局。切换前的 SQLite 在线备份通过完整性与外键检查，候选版在副本上连续两次启动，数据和表结构均与旧版例行初始化后的结果一致。
 - 发布后，站点专用业务 Key 查到的模型从 9 个增至 10 个，新增 `glm-5.4`，类型为 `text`。对该模型显式关闭思考返回 `422`。公网 HTTPS 已核对首页、手册、工作台资源、OpenAPI、健康接口和私有接口鉴权。三档官方参考价已进入目录，客户结算价尚待配置。方舟账号的开通状态与真实付费推理仍待验证。
+- 北京时间 13:36:55 上线 `glm54-user-e85dc853`。首版 GLM 对话漏发了终端用户标识，本次在普通与流式请求中自动填写方舟顶层 `user`。它与 Seedance 默认的 `safety_identifier` 取自同一客户账号 ID 的 SHA-256 摘要。历史项目缺少关联账号时使用项目 ID。客户业务 Key 和方舟服务端 Key 仍各自承担对应接口的鉴权。[方舟 SDK 字段定义](https://github.com/volcengine/ark-runtime-python/blob/0dfa8ba7ca093436baac7f0bbdad8a8a93466afc/src/arkruntime/types/chat/chat_completion_request.py#L111-L114)
+- 后端 234 项、前端 46 项测试及生产构建通过。定向发布版另通过账号、对话、视频、Key 限制及计费集成共 56 项检查。使用测试站实际 SQLite 运行库在副本上两次启动后，数据及表结构与旧版一致，已保留切换前备份和上一版。
+- 切换后在服务器上用已部署代码、合成账号和模拟方舟捕获出站请求，核对了普通与流式的 `user`、同账号多 Key、跨账号隔离及客户端冒填被拒。公网已核对手册、OpenAPI、健康接口和私有接口鉴权，专用验收 Key 的模型发现正常。验收未调用方舟付费推理。[在线对话手册](https://richproxy.richbest.cn/docs/#chat)
 
 ## 2026 年 12 月 3 日
 

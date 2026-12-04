@@ -653,11 +653,14 @@ class _TrackedChatResponse(StreamingResponse):
 
 @router.post("/v1/chat/completions", tags=["Text models"], responses=LIMIT_RESPONSES)
 async def chat_completions(payload: ChatRequest, request: Request, principal: Principal):
+    """For GLM-5.4 the relay supplies the upstream user identifier from the authenticated business key's account."""
     model = payload.model
     upstream_model = TEXT_MODELS[model]
     headers = _provider_headers(request, stream=payload.stream)
     parameters = payload.model_dump(exclude_none=True, exclude={"n", "stream_options"})
     parameters["model"] = upstream_model
+    if model == "glm-5.4":
+        parameters["user"] = principal.ark_user_identifier()
     if payload.stream:
         # Meter usage on the server even when the caller does not request an SSE usage frame.
         parameters["stream_options"] = {"include_usage": True}

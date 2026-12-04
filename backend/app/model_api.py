@@ -464,14 +464,7 @@ async def create_task(
                 return _replay(existing, fingerprint)
         project_spend.require_active(connection, principal.project_id)
         key_limits.enforce_concurrency(connection, principal.key_id)
-        if payload.safety_identifier is None:
-            customer = connection.execute(
-                "SELECT id FROM customer_accounts WHERE project_id = ?", (principal.project_id,),
-            ).fetchone()
-            safety_identifier_source = customer["id"] if customer is not None else principal.project_id
-        else:
-            safety_identifier_source = f"{principal.project_id}\0{payload.safety_identifier}"
-        safety_identifier_hash = hashlib.sha256(safety_identifier_source.encode()).hexdigest()
+        safety_identifier_hash = principal.ark_user_identifier(payload.safety_identifier)
         result = connection.execute(
             """INSERT INTO video_tasks
                 (id, project_id, key_id, idempotency_key, request_hash, model, status,

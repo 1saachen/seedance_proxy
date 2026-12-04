@@ -43,6 +43,12 @@ class CustomerPrincipal:
 class BusinessPrincipal:
     project_id: str
     key_id: str
+    customer_id: str | None = None
+
+    def ark_user_identifier(self, end_user: str | None = None) -> str:
+        if end_user is not None:
+            return _digest(f"{self.project_id}\0{end_user}")
+        return _digest(self.customer_id or self.project_id)
 
 
 class Credentials(BaseModel):
@@ -254,10 +260,14 @@ def _find_business_key(request: Request, credentials: HTTPAuthorizationCredentia
         return None
     with request.app.state.db.connect() as connection:
         key = connection.execute(
-            f"SELECT id, project_id FROM business_keys WHERE secret_hash = ? AND {BUSINESS_KEY_ACTIVE_SQL}",
+            f"""
+            SELECT k.id AS key_id, k.project_id, a.id AS customer_id
+            FROM business_keys k LEFT JOIN customer_accounts a ON a.project_id = k.project_id
+            WHERE k.secret_hash = ? AND {BUSINESS_KEY_ACTIVE_SQL}
+            """,
             (_digest(secret), business_key_now()),
         ).fetchone()
-    return BusinessPrincipal(project_id=key["project_id"], key_id=key["id"]) if key is not None else None
+    return BusinessPrincipal(**dict(key)) if key is not None else None
 
 
 def _invalid_business_key() -> HTTPException:

@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -69,6 +70,7 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         sent = json.loads(request.content)
         calls.append(request.headers["x-client-request-id"])
         assert sent["model"] == general_models.TEXT_MODELS[TEXT_MODEL]
+        assert "user" not in sent
         assert sent["messages"] == _chat()["messages"]
         assert sent["top_p"] == 0
         return httpx.Response(200, json={
@@ -120,6 +122,49 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         assert record["settled_at"] >= record["created_at"]
         assert record["cached_result_json"] is None
         assert not any(secret in repr(record) for secret in (ARK_KEY, "local-only-prompt", "A reply"))
+
+
+def test_glm_sends_account_identifier_for_chat_and_stream(tmp_path: Path):
+    sent = []
+
+    def provider(request):
+        body = json.loads(request.content)
+        assert body["model"] == "glm-5-4-261123" and "safety_identifier" not in body
+        sent.append((body["user"], body["stream"]))
+        if body["stream"]:
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=(
+                b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n'
+            ))
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+    with TestClient(_app(tmp_path / "glm-identity.sqlite", provider)) as client:
+        first, _ = _customer(client, "glm-owner")
+        session = client.get("/api/customer/me").json()
+        account_hash = sha256(session["customer"]["id"].encode()).hexdigest()
+        second = client.post("/api/customer/keys", headers={"X-CSRF-Token": session["csrfToken"]}, json={"name": "Second"})
+        assert second.status_code == 201
+        second_key = {"Authorization": "Bearer " + second.json()["secret"]}
+        chat = _chat(model="glm-5.4")
+        for field in ("user", "safety_identifier"):
+            assert client.post(CHAT_PATH, headers=first, json={**chat, field: "caller-supplied"}).status_code == 422
+        assert client.post(CHAT_PATH, headers=first, json=chat).status_code == 200
+        stream = client.post(CHAT_PATH, headers=second_key, json={**chat, "stream": True})
+        assert stream.status_code == 200 and "[DONE]" in stream.text
+
+        other, other_key_id = _customer(client, "glm-other")
+        customer = client.get("/api/customer/me").json()["customer"]
+        other_hash = sha256(customer["id"].encode()).hexdigest()
+        assert other_hash != account_hash
+        assert client.post(CHAT_PATH, headers=other, json=chat).status_code == 200
+
+        legacy_project = "legacy-glm-project"
+        with client.app.state.db.connect() as connection:
+            connection.execute("INSERT INTO projects (id, created_at) VALUES (?, CURRENT_TIMESTAMP)", (legacy_project,))
+            connection.execute("UPDATE business_keys SET project_id = ? WHERE id = ? AND project_id = ?",
+                               (legacy_project, other_key_id, customer["projectId"]))
+        assert client.post(CHAT_PATH, headers=other, json=chat).status_code == 200
+        assert sent == [(account_hash, False), (account_hash, True), (other_hash, False),
+                        (sha256(legacy_project.encode()).hexdigest(), False)]
 
 
 @pytest.mark.parametrize("model", [TEXT_MODEL, "glm-5.4"])
