@@ -27,17 +27,16 @@
 }
 .model-price-panel { container-type: inline-size; }
 .model-price-panel .panel-head { align-items: baseline; }
-.model-price-panel .panel-head span,
-.model-price-source { color: var(--muted); font-size: 0.86rem; }
+.model-price-panel .panel-head span { color: var(--muted); font-size: 0.86rem; }
 .model-price-table { table-layout: fixed; }
 .model-price-table th,
 .model-price-table td {
   padding: 0.52rem 1.1rem;
   overflow-wrap: anywhere;
 }
-.model-price-table .price-model-column { width: 28%; }
+.model-price-table .price-model-column { width: 34%; }
 .model-price-table .price-rate {
-  width: 18%;
+  width: 22%;
   color: var(--muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -46,13 +45,11 @@
 .model-price-table th[scope='row'] { font-weight: 400; }
 .model-price-table tbody + tbody { border-top: 2px solid var(--line); }
 .price-mobile-model { display: none; }
-.model-price-source { margin-top: 1rem; }
 @container (max-width: 40rem) {
   .model-price-table .price-model-column { display: none; }
   .price-mobile-model { display: table-row; background: var(--fog); }
   .model-price-table th,
   .model-price-table td { padding: 0.5rem; }
-  .model-price-table .price-rate { width: 27%; }
-  .model-price-table .price-rate:last-child { width: 31%; }
+  .model-price-table .price-rate { width: 36%; }
   .model-price-table thead th { white-space: normal; }
 }

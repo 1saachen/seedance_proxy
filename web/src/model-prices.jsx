@@ -18,12 +18,11 @@ function PriceTable({ kind, models, billed }) {
             <th scope="col" className="price-model-column">模型</th>
             <th scope="col">计费档位</th>
             <th scope="col" className="price-rate">{billed ? '项目单价' : '平台单价'}</th>
-            <th scope="col" className="price-rate">官网参考价</th>
           </tr>
         </thead>
         {models.map((model) => (
           <tbody key={model.id}>
-            <tr className="price-mobile-model"><th scope="rowgroup" colSpan={3}><code>{model.id}</code></th></tr>
+            <tr className="price-mobile-model"><th scope="rowgroup" colSpan={2}><code>{model.id}</code></th></tr>
             {model.tiers.map((tier, index) => {
               const rate = billed ? tier.projectUnitPrice : tier.platformUnitPrice;
               const label = priceTier({ ...tier, kind });
@@ -34,7 +33,6 @@ function PriceTable({ kind, models, billed }) {
                   </th>}
                   <th scope="row">{label}</th>
                   <td className="price-rate">{rate == null ? <span>待定价</span> : <strong>{formatUnitPrice(rate)}</strong>}</td>
-                  <td className="price-rate">{formatUnitPrice(tier.officialUnitPrice)}</td>
                 </tr>
               );
             })}
@@ -49,13 +47,13 @@ export function ModelPriceList({ catalog }) {
   const [selected, setSelected] = useState('all');
   const kinds = Object.keys(priceKinds).filter((kind) => catalog.models.some((model) => model.kind === kind));
   const billed = catalog.payableBps != null;
-  if (!kinds.length) return <p className="empty">当前项目暂无可查看的模型价格。</p>;
+  if (!kinds.length) return <p className="empty">当前项目暂无可查看的模型。</p>;
   return (
     <>
       <div className="model-price-controls">
         <p>{billed
           ? <>本项目按平台单价的 <strong>{formatNumber(catalog.payableBps / 100)}%</strong> 计费。</>
-          : '本项目尚未启用计费，可查看平台单价和官网参考价。'}</p>
+          : '本项目尚未启用计费，以下显示平台单价。'}</p>
         <div className="model-price-filters" role="group" aria-label="按模型类型筛选">
           {['all', ...kinds].map((kind) => (
             <button key={kind} type="button" aria-pressed={selected === kind} onClick={() => setSelected(kind)}>
@@ -67,7 +65,6 @@ export function ModelPriceList({ catalog }) {
       {kinds.filter((kind) => selected === 'all' || selected === kind).map((kind) => (
         <PriceTable key={kind} kind={kind} models={catalog.models.filter((model) => model.kind === kind)} billed={billed} />
       ))}
-      <p className="model-price-source">官网参考价核对于 {catalog.verifiedOn}。 <a href={catalog.sourceUrl}>查看方舟价目</a></p>
     </>
   );
 }

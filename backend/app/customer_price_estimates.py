@@ -147,7 +147,7 @@ def model_prices(request: Request, customer: CurrentCustomer) -> dict:
                 payable_bps=_project_payable_bps(connection, customer.project_id, now),
             )
         except official_price_import.CatalogIncompleteError:
-            raise HTTPException(503, {"code": "price_catalog_unavailable", "message": "模型价格暂时无法查询。"}) from None
+            raise HTTPException(503, {"code": "price_catalog_unavailable", "message": "模型清单暂时无法加载。"}) from None
 
 
 @router.post("/price-estimate")

@@ -18,7 +18,7 @@ const navigation = [
     items: [
       { id: 'overview', label: '项目概览', mark: '◫' },
       { id: 'models', label: '语言与生图', mark: '◇', description: '选择豆包 Seed、GLM-5.4 或 Seedream，调试提示词和请求参数。' },
-      { id: 'prices', label: '模型价格', mark: '≡' },
+      { id: 'prices', label: '模型清单', mark: '≡' },
       { id: 'api', label: 'API 接入', mark: '⌘', description: '管理项目密钥，连接你的应用。' },
     ],
   },
