@@ -70,7 +70,7 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         sent = json.loads(request.content)
         calls.append(request.headers["x-client-request-id"])
         assert sent["model"] == general_models.TEXT_MODELS[TEXT_MODEL]
-        assert "user" not in sent
+        assert "user" not in sent and "safety_identifier" not in sent
         assert sent["messages"] == _chat()["messages"]
         assert sent["top_p"] == 0
         return httpx.Response(200, json={
@@ -124,13 +124,13 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         assert not any(secret in repr(record) for secret in (ARK_KEY, "local-only-prompt", "A reply"))
 
 
-def test_glm_sends_account_identifier_for_chat_and_stream(tmp_path: Path):
+def test_glm_sends_safety_identifier_for_chat_and_stream(tmp_path: Path):
     sent = []
 
     def provider(request):
         body = json.loads(request.content)
-        assert body["model"] == "glm-5-4-261123" and "safety_identifier" not in body
-        sent.append((body["user"], body["stream"]))
+        assert body["model"] == "glm-5-4-261123" and "user" not in body
+        sent.append((body["safety_identifier"], body["stream"]))
         if body["stream"]:
             return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=(
                 b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n'

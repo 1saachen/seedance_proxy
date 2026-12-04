@@ -79,7 +79,7 @@ def test_glm_chat_routes_with_the_project_key_and_settles_the_verified_token_tie
         assert result.status_code == 200, result.text
         assert calls == [{
             **payload, "model": upstream, "stream": False, "max_completion_tokens": 100,
-            "user": sha256(session["customer"]["id"].encode()).hexdigest(),
+            "safety_identifier": sha256(session["customer"]["id"].encode()).hexdigest(),
         }]
         body = result.json()
         assert body["model"] == model and body["choices"][0]["message"]["content"] == "答复"

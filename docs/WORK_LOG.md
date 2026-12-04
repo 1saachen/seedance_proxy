@@ -28,6 +28,8 @@
 - 北京时间 13:36:55 上线 `glm54-user-e85dc853`。首版 GLM 对话漏发了终端用户标识，本次在普通与流式请求中自动填写方舟顶层 `user`。它与 Seedance 默认的 `safety_identifier` 取自同一客户账号 ID 的 SHA-256 摘要。历史项目缺少关联账号时使用项目 ID。客户业务 Key 和方舟服务端 Key 仍各自承担对应接口的鉴权。[方舟 SDK 字段定义](https://github.com/volcengine/ark-runtime-python/blob/0dfa8ba7ca093436baac7f0bbdad8a8a93466afc/src/arkruntime/types/chat/chat_completion_request.py#L111-L114)
 - 后端 234 项、前端 46 项测试及生产构建通过。定向发布版另通过账号、对话、视频、Key 限制及计费集成共 56 项检查。使用测试站实际 SQLite 运行库在副本上两次启动后，数据及表结构与旧版一致，已保留切换前备份和上一版。
 - 切换后在服务器上用已部署代码、合成账号和模拟方舟捕获出站请求，核对了普通与流式的 `user`、同账号多 Key、跨账号隔离及客户端冒填被拒。公网已核对手册、OpenAPI、健康接口和私有接口鉴权，专用验收 Key 的模型发现正常。验收未调用方舟付费推理。[在线对话手册](https://richproxy.richbest.cn/docs/#chat)
+- 北京时间 14:00:52 在 Rich 测试站发布 `glm54-safety-b7c9c5e1`，将上一版误用的顶层 `user` 更正为 `safety_identifier`。普通和流式 GLM 对话都发送账号 ID 的 SHA-256 摘要，缺少账号的项目沿用项目 ID 摘要。切换后在服务器用合成账号和模拟方舟捕获出站 JSON，确认两条路径的准确键名及取值。方舟公开的 Chat API 参考尚未列出该字段，真实上游是否采纳仍待验证。[方舟对话 API](https://docs.volcengine.com/docs/ark/chat-api?lang=zh)
+- 仓库和定向发布候选版分别通过 16 项后端专项，前端 46 项测试及生产构建通过。SQLite 备份通过完整性和外键检查，候选版两次启动后的数据与表结构均与旧版一致。公网健康接口、模型发现、手册和 OpenAPI 已核对，未发起付费推理。[在线对话手册](https://richproxy.richbest.cn/docs/#chat)
 
 ## 2026 年 12 月 3 日
 
