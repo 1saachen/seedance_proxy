@@ -9,10 +9,11 @@ from .general_billing import IMAGE_SIZE, MEDIUM_IMAGE_PIXELS, SMALL_IMAGE_PIXELS
 from .volcengine_prices import GENERAL_METERS, GENERAL_PRICES, PUBLIC_PRICES
 
 
-# Ark's model catalog for the two pinned Seed 2.1 text models.
+# Maximum input and reasoning tokens for each pinned Ark text model.
 TEXT_LIMITS = {
     "doubao-seed-2-1-lite-260915": (1_048_576, 262_144),
     "doubao-seed-2-1-pro-260915": (1_048_576, 262_144),
+    "glm-5-4-261123": (1_048_576, 131_072),
 }
 DEFAULT_ANSWER_TOKENS = 4096
 

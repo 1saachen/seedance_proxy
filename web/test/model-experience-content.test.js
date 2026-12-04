@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildModelApiExample, currentModelCommand, modelRequestDraft, MODEL_EXPERIENCE_CONTENT } from '../src/model-experience-content.js';
+import {
+  buildModelApiExample, currentModelCommand, modelRequestDraft, MODEL_EXPERIENCE_CONTENT, MODEL_EXPERIENCE_PREVIEW_MODELS,
+} from '../src/model-experience-content.js';
 import { createVideoRun, submitVideoRun, videoRequestBody } from '../src/playground-api.js';
 
 test('copyable samples match each model API and include retry keys for image and video', () => {
@@ -27,6 +29,17 @@ test('copyable samples match each model API and include retry keys for image and
 function copiedBody(mode, body) {
   return JSON.parse(currentModelCommand(mode, body).command.split("<<'JSON'\n")[1].split('\nJSON')[0]);
 }
+
+test('selecting GLM keeps thinking on in both the submitted and copied request', () => {
+  const model = 'glm-5.4';
+  assert.deepEqual(MODEL_EXPERIENCE_PREVIEW_MODELS.find((item) => item.id === model), { id: model, type: 'text' });
+  const settings = { maxTokens: '128', thinking: 'disabled' };
+  const draft = (id) => modelRequestDraft('text', { model: id, prompt: '解释递归', textSettings: settings }).body;
+  const body = draft(model);
+  assert.deepEqual(body, { model, messages: [{ role: 'user', content: '解释递归' }], max_tokens: 128, thinking: { type: 'enabled' } });
+  assert.deepEqual(copiedBody('text', body), body);
+  assert.equal(draft('doubao-seed-2.1-lite').thinking.type, 'disabled');
+});
 
 test('current commands preserve prompt text and the same typed values as the model request', () => {
   const prompt = "保留换行\nJSON\n和引号 '\"。";

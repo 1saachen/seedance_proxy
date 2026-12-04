@@ -56,8 +56,11 @@ def test_general_official_prices_cover_registered_meters_and_use_actual_units():
         for tier in model["tiers"]
     }
     prices = volcengine_prices.GENERAL_PRICES
-    assert len(models) == len(prices) == 13
+    assert len(models) == len(prices) == 16
     assert models == {key: price.unit for key, price in prices.items()}
     assert prices["text", "doubao-seed-2-1-pro-260915", "cached_input_tokens"].price_micros == 1_200_000
+    assert {meter: rate.price_micros for (kind, model, meter), rate in prices.items() if model == "glm-5-4-261123"} == {
+        "input_tokens": 8_000_000, "cached_input_tokens": 2_000_000, "output_tokens": 28_000_000,
+    }
     assert prices["image", "doubao-seedream-5-5-261028", "output_image_4_63m_to_8_30m"].price_micros == 520_000
     assert prices["image", "doubao-seedream-5-0-pro-260628", "additional_input_image"].price_micros == 20_000

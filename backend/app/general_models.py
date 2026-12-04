@@ -34,6 +34,7 @@ from .urls import is_public_https
 TEXT_MODELS = {
     "doubao-seed-2.1-lite": "doubao-seed-2-1-lite-260915",
     "doubao-seed-2.1-pro": "doubao-seed-2-1-pro-260915",
+    "glm-5.4": "glm-5-4-261123",
 }
 IMAGE_MODELS = {
     "doubao-seedream-5.5": "doubao-seedream-5-5-261028",
@@ -180,7 +181,7 @@ class ThinkingOptions(ModelInput):
 
 
 class ChatRequest(ModelInput):
-    model: Literal["doubao-seed-2.1-lite", "doubao-seed-2.1-pro"]
+    model: Literal["doubao-seed-2.1-lite", "doubao-seed-2.1-pro", "glm-5.4"]
     messages: list[ChatMessage] = Field(min_length=1, max_length=100)
     stream: bool = False
     stream_options: StreamOptions | None = None
@@ -188,7 +189,7 @@ class ChatRequest(ModelInput):
     top_p: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     max_tokens: int | None = Field(default=None, ge=1, le=65536)
     max_completion_tokens: int | None = Field(default=None, ge=1, le=65536)
-    thinking: ThinkingOptions | None = None
+    thinking: ThinkingOptions | None = Field(default=None, description="GLM-5.4 always uses enabled thinking.")
     n: Literal[1] | None = None
 
     @model_validator(mode="after")
@@ -199,6 +200,8 @@ class ChatRequest(ModelInput):
             raise ValueError("stream_options requires stream=true")
         if self.max_tokens is not None and self.max_completion_tokens is not None:
             raise ValueError("Choose either max_tokens or max_completion_tokens")
+        if self.model == "glm-5.4" and self.thinking is not None and self.thinking.type == "disabled":
+            raise ValueError("GLM-5.4 requires thinking to be enabled")
         return self
 
 

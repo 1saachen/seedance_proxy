@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>语言模型与生图模型 API 开发文档 | Rich 中转</title>
-    <meta name="description" content="Rich 中转接入手册。查看鉴权、豆包 Seed 和 Seedream 模型、对话补全、图片生成及用量查询。" />
+    <meta name="description" content="Rich 中转接入手册。查看鉴权、豆包 Seed 与 GLM-5.4 对话、Seedream 图片生成及用量查询。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:site_name" content="Rich 中转" />
@@ -44,7 +44,7 @@
       <main id="docs-main" class="docs-main">
         <header>
           <h1>语言模型与生图模型 API</h1>
-          <p>用项目的业务 API Key 调用豆包 Seed 语言模型和 Seedream 生图模型。也可以先在工作台<a href="/console/#models?type=text">体验对话</a>或<a href="/console/#models?type=image">体验生图</a>。</p>
+          <p>用项目的业务 API Key 调用豆包 Seed、智谱 GLM-5.4 语言模型和 Seedream 生图模型。也可以先在工作台<a href="/console/#models?type=text">体验对话</a>或<a href="/console/#models?type=image">体验生图</a>。</p>
         </header>
 
         <section id="quickstart" aria-labelledby="quickstart-title">
@@ -75,6 +75,7 @@ curl -fsS "$BASE_URL/v1/models" \
               <tbody>
                 <tr><td>豆包 Seed 2.1 Lite</td><td><code>doubao-seed-2.1-lite</code></td><td>日常对话、写作、摘要</td></tr>
                 <tr><td>豆包 Seed 2.1 Pro</td><td><code>doubao-seed-2.1-pro</code></td><td>复杂文本任务、代码</td></tr>
+                <tr><td>智谱 GLM-5.4</td><td><code>glm-5.4</code></td><td>文本对话、深度推理、代码生成</td></tr>
                 <tr><td>豆包 Seedream 5.5</td><td><code>doubao-seedream-5.5</code></td><td>文字与参考图生成图片</td></tr>
                 <tr><td>豆包 Seedream 5.0 Pro</td><td><code>doubao-seedream-5.0-pro</code></td><td>文字与参考图生成图片</td></tr>
               </tbody>
@@ -101,6 +102,7 @@ curl -fsS "$BASE_URL/v1/models" \
           </figure>
           <p>从 <code>choices[0].message.content</code> 读取回复。<code>usage</code> 在上游返回时提供输入、输出与总 Token 数。</p>
           <p>可选参数包括 <code>temperature</code>、<code>top_p</code>、<code>thinking</code>，以及 <code>max_tokens</code> 或 <code>max_completion_tokens</code>。最多发送 100 条消息，单条最多 32,768 个字符，请求 JSON 不超过 1 MiB。</p>
+          <p>使用 GLM-5.4 时，将示例中的 <code>model</code> 改为 <code>glm-5.4</code>。该模型始终开启深度思考，可省略 <code>thinking</code>。显式传入 <code>thinking.type</code> 为 <code>disabled</code> 会返回 <code>422</code>。设置 <code>max_completion_tokens</code> 可限制思考和回答的总长度。</p>
           <p>设置 <code>stream: true</code> 可用 Server-Sent Events 逐段读取 <code>choices[].delta.content</code>。设置 <code>stream_options.include_usage: true</code> 可请求流末尾的计量信息。</p>
         </section>
 

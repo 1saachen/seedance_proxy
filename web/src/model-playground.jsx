@@ -3,7 +3,7 @@ import { customerApi, projectSpendErrorMessage, requestErrorMessage } from './ap
 import { businessKeyPattern, ExperienceKeyOptions, readTemporaryExperienceKey } from './experience-key.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { httpsImageUrl, modelApi } from './model-api.js';
-import { currentModelCommand, modelRequestDraft, MODEL_EXPERIENCE_PREVIEW_MODELS } from './model-experience-content.js';
+import { currentModelCommand, GLM_54, modelRequestDraft, MODEL_EXPERIENCE_PREVIEW_MODELS } from './model-experience-content.js';
 import { CopyCurrentRequest, ExperienceFrame } from './model-experience.jsx';
 import { CallCharge, PriceEstimate } from './experience-pricing.jsx';
 import { imageSizeLimits } from './model-image-size.js';
@@ -37,7 +37,8 @@ function Answer({ output, busy, view, imageMode }) {
   ));
 }
 
-function TextSettings({ settings, onChange }) {
+function TextSettings({ model, settings, onChange }) {
+  const thinkingRequired = model === GLM_54;
   return (
     <div className="model-advanced-fields">
       <div className="model-advanced-field">
@@ -63,9 +64,10 @@ function TextSettings({ settings, onChange }) {
       </div>
       <div className="model-advanced-field">
         <label htmlFor="model-thinking">思考模式</label>
-        <select id="model-thinking" value={settings.thinking} onChange={(event) => onChange('thinking', event.target.value)}>
+        <select id="model-thinking" disabled={thinkingRequired} value={thinkingRequired ? 'enabled' : settings.thinking}
+          onChange={(event) => onChange('thinking', event.target.value)}>
           <option value="">模型默认</option>
-          <option value="enabled">开启</option>
+          <option value="enabled">{thinkingRequired ? '始终开启' : '开启'}</option>
           <option value="disabled">关闭</option>
         </select>
       </div>
@@ -386,7 +388,7 @@ export function ModelPlayground({ csrfToken, onExpired, onKeysChanged, initialKi
                   {imageMode
                     ? <ImageSettings model={model} settings={imageSettings}
                       onChange={(name, value) => setImageSettings((settings) => ({ ...settings, [name]: value }))} />
-                    : <TextSettings settings={textSettings}
+                    : <TextSettings model={model} settings={textSettings}
                       onChange={(name, value) => setTextSettings((settings) => ({ ...settings, [name]: value }))} />}
                 </details>
                 <PriceEstimate inputs={estimate} csrfToken={csrfToken} assumption={assumption} emptyMessage={draft.problem || '填写提示词后可预估费用。'} />

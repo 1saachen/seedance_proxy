@@ -16,7 +16,7 @@ const navigation = [
     label: '工作空间',
     items: [
       { id: 'overview', label: '项目概览', mark: '◫' },
-      { id: 'models', label: '语言与生图', mark: '◇', description: '选择豆包 Seed 或 Seedream，调试提示词和请求参数。' },
+      { id: 'models', label: '语言与生图', mark: '◇', description: '选择豆包 Seed、GLM-5.4 或 Seedream，调试提示词和请求参数。' },
       { id: 'api', label: 'API 接入', mark: '⌘', description: '管理项目密钥，连接你的应用。' },
     ],
   },
@@ -132,7 +132,7 @@ function Overview({ customer, keys, month, onExpired }) {
     <>
       <section className="product-launchers" aria-label="项目模型">
         <a className="product-entry language-entry" href="#models?type=text">
-          <span className="product-family" lang="en">Doubao Seed</span>
+          <span className="product-family" lang="en">Doubao Seed · GLM-5.4</span>
           <h2>语言模型</h2>
           <p>对话、长文摘要与代码生成</p>
           <span className="product-link">开始对话 <span aria-hidden="true">↗</span></span>

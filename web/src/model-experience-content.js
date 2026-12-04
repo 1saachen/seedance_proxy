@@ -1,8 +1,9 @@
 import { httpsImageUrl } from './model-api.js';
 import { customImageSizeError } from './model-image-size.js';
 
+export const GLM_54 = 'glm-5.4';
 const modelAliases = {
-  text: ['doubao-seed-2.1-lite', 'doubao-seed-2.1-pro'],
+  text: ['doubao-seed-2.1-lite', 'doubao-seed-2.1-pro', GLM_54],
   image: ['doubao-seedream-5.5', 'doubao-seedream-5.0-pro'],
 };
 
@@ -99,7 +100,8 @@ export function modelRequestDraft(mode, { model, prompt, textSettings = {}, imag
       }
       body[field] = value;
     }
-    if (textSettings.thinking) body.thinking = { type: textSettings.thinking };
+    const thinking = model === GLM_54 ? 'enabled' : textSettings.thinking;
+    if (thinking) body.thinking = { type: thinking };
     return { body };
   }
   const { imageUrl, size, customSize, outputFormat, watermark } = imageSettings;

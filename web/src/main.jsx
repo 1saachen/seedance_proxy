@@ -16,7 +16,7 @@ function AuthFrame({ children }) {
         <aside className="auth-access" aria-labelledby="auth-access-title">
           <h2 id="auth-access-title">语言与生图 API</h2>
           <p>使用一个项目密钥，把对话和图像生成接入你的应用。</p>
-          <a href="/docs/#chat">豆包 Seed 对话接口 <span aria-hidden="true">↗</span></a>
+          <a href="/docs/#chat">豆包 Seed 与 GLM-5.4 对话接口 <span aria-hidden="true">↗</span></a>
           <a href="/docs/#images">Seedream 图像接口 <span aria-hidden="true">↗</span></a>
         </aside>
       </main>

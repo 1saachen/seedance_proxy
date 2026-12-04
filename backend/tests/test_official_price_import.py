@@ -13,7 +13,8 @@ PRICE_LIST = "/api/admin/prices"
 PRICES = PRICE_LIST + "/volcengine"
 CATALOG = PRICE_LIST + "/catalog"
 AUDIT = "/api/admin/audit"
-VERIFIED_START = datetime.fromisoformat(volcengine_prices.VERIFIED_ON).replace(tzinfo=statements.BEIJING)
+SNAPSHOT = volcengine_prices.CURRENT_SNAPSHOT
+VERIFIED_START = datetime.fromisoformat(SNAPSHOT.verified_on).replace(tzinfo=statements.BEIJING)
 EFFECTIVE = (VERIFIED_START + timedelta(days=4)).isoformat()
 FUTURE = (VERIFIED_START + timedelta(days=18)).isoformat()
 MAIN_MODEL = "doubao-seedance-2-5-260628"
@@ -101,8 +102,8 @@ def test_official_import_appends_all_changed_versions_once_and_preserves_frozen_
     assert response.status_code == 200, response.text
     preview = response.json()
     assert preview["sourceUrl"] == volcengine_prices.SOURCE_URL
-    assert preview["version"] == volcengine_prices.SNAPSHOT_VERSION
-    assert preview["verifiedOn"] == volcengine_prices.VERIFIED_ON
+    assert preview["version"] == SNAPSHOT.version
+    assert preview["verifiedOn"] == SNAPSHOT.verified_on
     effective_utc = _utc_iso(datetime.fromisoformat(EFFECTIVE))
     assert preview["effectiveAt"] == effective_utc
     assert preview["kind"] == "video" and preview["payableBps"] == 10_000
@@ -144,9 +145,9 @@ def test_official_import_appends_all_changed_versions_once_and_preserves_frozen_
     audits = _import_audits(client)
     assert len(audits) == 1
     assert audits[0]["targetType"] == "price_catalog"
-    assert audits[0]["targetId"] == volcengine_prices.SNAPSHOT_VERSION
+    assert audits[0]["targetId"] == SNAPSHOT.version
     assert audits[0]["details"] == {
-        "version": volcengine_prices.SNAPSHOT_VERSION, "effectiveAt": effective_utc, "createdCount": 27,
+        "version": SNAPSHOT.version, "effectiveAt": effective_utc, "createdCount": 27,
         "kind": "video", "payableBps": 10_000,
     }
 
@@ -222,7 +223,7 @@ def test_import_requires_admin_csrf_complete_catalog_and_verified_date(tmp_path,
         assert _preview(client, _utc_iso(VERIFIED_START)).status_code == 200
         far_future = _preview(client, "9999-12-31T23:59:59Z")
         assert far_future.status_code == 200 and far_future.json()["effectiveAt"] == "9999-12-31T23:59:59Z"
-        early = _preview(client, _utc_iso(VERIFIED_START - timedelta(seconds=1)))
+        early = _preview(client, "2026-11-26T23:59:59+08:00")
         assert early.status_code == 422 and early.json()["detail"]["code"] == "official_price_effective_too_early"
         assert _preview(client, "2026-12-01T00:00:00").json()["detail"]["code"] == "invalid_effective_at"
 
@@ -248,6 +249,24 @@ def _general_tier(preview, key):
     )
 
 
+def test_glm_price_import_starts_at_beijing_midnight_and_preserves_previous_snapshot(operator):
+    client, csrf = operator
+    glm = {"kind": "text", "upstreamModel": "glm-5-4-261123"}
+    before = "2026-12-03T23:59:59+08:00"
+    start = "2026-12-03T16:00:00Z"
+    previous = _preview(client, before, kind="all").json()
+    assert (previous["version"], previous["verifiedOn"], len(previous["items"])) == ("2026-11-26", "2026-11-27", 41)
+    assert glm["upstreamModel"] not in {item["upstreamModel"] for item in previous["items"]}
+    for result in (_preview(client, before, **glm), _apply(client, csrf, previous, before, **glm)):
+        assert result.status_code == 422 and result.json()["detail"]["code"] == "official_price_effective_too_early"
+    assert _apply(client, csrf, previous, before, kind="all").json() == {"createdCount": 41, "skippedCount": 0}
+    assert _apply(client, csrf, previous, before, kind="all").json() == {"createdCount": 0, "skippedCount": 41}
+    current = _preview(client, start, kind="all").json()
+    additions = [item for item in current["items"] if item["status"] == "add"]
+    assert len(additions) == 3 and all(item["upstreamModel"] == glm["upstreamModel"] for item in additions)
+    assert _apply(client, csrf, current, start, kind="all").json() == {"createdCount": 3, "skippedCount": 41}
+
+
 def test_catalog_lists_every_tier_even_before_a_platform_price_is_configured(operator, monkeypatch):
     client, _ = operator
 
@@ -260,7 +279,7 @@ def test_catalog_lists_every_tier_even_before_a_platform_price_is_configured(ope
     result = client.get(CATALOG)
     assert result.status_code == 200, result.text
     items = result.json()["items"]
-    assert len(items) == 41 and len({item["upstreamModel"] for item in items}) == 9
+    assert len(items) == 44 and len({item["upstreamModel"] for item in items}) == 10
     assert all(item["label"] and item["unitPrice"] is None and item["nextEffectiveAt"] is None for item in items)
     video = {
         (item["upstreamModel"], item["resolution"], item["containsVideoInput"]): (item["officialUnitPrice"], item["unit"])
@@ -341,7 +360,7 @@ def test_whole_catalog_preview_applies_platform_rate_without_mixing_units(operat
     options = {"kind": "all", "payableBps": 12_500}
     preview = _preview(client, **options).json()
     assert preview["kind"] == "all" and preview["payableBps"] == 12_500
-    assert len(preview["items"]) == 41
+    assert len(preview["items"]) == 44
     assert _tier(preview)["unitPrice"] == "87.500000"
     text = _general_tier(preview, TEXT_TIER)
     assert (text["officialUnitPrice"], text["unitPrice"], text["unit"]) == ("1.200000", "1.500000", "million_tokens")
@@ -354,17 +373,17 @@ def test_whole_catalog_preview_applies_platform_rate_without_mixing_units(operat
         assert mismatch.status_code == 409 and mismatch.json()["detail"]["code"] == "official_price_preview_stale"
     applied = _apply(client, csrf, preview, **options)
     assert applied.status_code == 200, applied.text
-    assert applied.json() == {"createdCount": 41, "skippedCount": 0}
-    assert _apply(client, csrf, preview, **options).json() == {"createdCount": 0, "skippedCount": 41}
+    assert applied.json() == {"createdCount": 44, "skippedCount": 0}
+    assert _apply(client, csrf, preview, **options).json() == {"createdCount": 0, "skippedCount": 44}
     text_prices = client.get(PRICE_LIST, params={"kind": "text"}).json()
-    assert text_prices["total"] == 6
+    assert text_prices["total"] == 9
     assert {item["source"] for item in text_prices["items"]} == {
-        f"{volcengine_prices.SOURCE_LABEL}（平台基础价比例 125%）",
+        f"火山方舟官网在线推理刊例价（{SNAPSHOT.version}）（平台基础价比例 125%）",
     }
     assert client.get(PRICE_LIST, params={"kind": "image"}).json()["total"] == 7
     assert client.get(PRICE_LIST).json()["total"] == 28
     assert [item["details"] for item in _import_audits(client)] == [{
-        "version": volcengine_prices.SNAPSHOT_VERSION, "effectiveAt": preview["effectiveAt"], "createdCount": 41,
+        "version": SNAPSHOT.version, "effectiveAt": preview["effectiveAt"], "createdCount": 44,
         "kind": "all", "payableBps": 12_500,
     }]
 

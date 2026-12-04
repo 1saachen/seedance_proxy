@@ -485,13 +485,13 @@ def add_general_price(payload: GeneralPriceChange, request: Request, admin: Curr
         return price
 
 
-def _official_effective_at(value: str) -> int:
+def _official_effective_at(value: str, upstream_model: str | None) -> int:
     effective_at = _effective_at(value)
-    start = datetime.fromisoformat(volcengine_prices.VERIFIED_ON).replace(tzinfo=statements.BEIJING)
-    if effective_at < int(start.timestamp()):
+    first = volcengine_prices.MODEL_FIRST_SNAPSHOT.get(upstream_model, volcengine_prices.NOVEMBER_SNAPSHOT)
+    if effective_at < first.starts_at:
         raise _error(
             422, "official_price_effective_too_early",
-            f"生效时间不得早于北京时间 {volcengine_prices.VERIFIED_ON}",
+            f"生效时间不得早于北京时间 {first.verified_on}",
         )
     return effective_at
 
@@ -521,7 +521,7 @@ def preview_volcengine_prices(
         int, Query(alias="payableBps", ge=0, le=official_price_import.MAX_PLATFORM_PAYABLE_BPS),
     ] = billing.BASIS_POINTS,
 ) -> dict:
-    timestamp = _official_effective_at(effective_at)
+    timestamp = _official_effective_at(effective_at, upstream_model)
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN")
         return _official_price_preview(connection, timestamp, kind, payable_bps, upstream_model)
@@ -529,7 +529,7 @@ def preview_volcengine_prices(
 
 @router.post("/prices/volcengine/apply")
 def apply_volcengine_prices(payload: OfficialPriceImport, request: Request, admin: CurrentAdmin) -> dict:
-    timestamp = _official_effective_at(payload.effective_at)
+    timestamp = _official_effective_at(payload.effective_at, payload.upstream_model)
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         preview = _official_price_preview(connection, timestamp, payload.kind, payload.payable_bps, payload.upstream_model)
@@ -539,7 +539,7 @@ def apply_volcengine_prices(payload: OfficialPriceImport, request: Request, admi
             raise _error(409, "price_conflict", "部分计价档位在该生效时间已有不同价目，请选择其他时间")
 
         changes = [item for item in preview["items"] if item["status"] in {"add", "change"}]
-        source = official_price_import.source_label(payload.payable_bps)
+        source = official_price_import.source_label(payload.payable_bps, preview["version"])
         for item in changes:
             unit_price = int(Decimal(item["unitPrice"]).scaleb(6))
             if item["kind"] == "video":

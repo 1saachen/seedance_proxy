@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Rich 中转 | 企业级 API 中转站</title>
-    <meta name="description" content="支持 Seedream 生图模型和豆包 Seed 语言模型，通过统一 API 接入图像生成与文本对话。" />
+    <meta name="description" content="通过统一 API 调用豆包 Seed 和智谱 GLM-5.4 进行文本对话，使用 Seedream 生成图片。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:site_name" content="Rich 中转" />
     <meta property="og:title" content="Rich 中转 | 企业级 API 中转站" />
-    <meta property="og:description" content="支持 Seedream 生图模型和豆包 Seed 语言模型，通过统一 API 接入图像生成与文本对话。" />
+    <meta property="og:description" content="通过统一 API 调用豆包 Seed 和智谱 GLM-5.4 进行文本对话，使用 Seedream 生成图片。" />
     <meta name="theme-color" content="#e3f1f0" />
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/src/landing.css" />
@@ -35,7 +35,7 @@
         <div class="landing-spread page-width">
           <div class="landing-intro">
             <h1 id="hero-title">企业级 API 中转站</h1>
-            <p>支持 Seedream 生图模型和豆包 Seed 语言模型，通过统一 API 接入图像生成与文本对话。</p>
+            <p>通过统一 API 调用豆包 Seed 和智谱 GLM-5.4 进行文本对话，使用 Seedream 生成图片。</p>
             <div class="hero-actions">
               <a class="button primary" href="/console/#models">进入模型体验</a>
               <a class="hero-guide" href="#quickstart">查看接入指南</a>
@@ -57,12 +57,13 @@
           <article class="model-product language-product">
             <div class="product-heading">
               <span class="product-symbol language-symbol" aria-hidden="true">Aa</span>
-              <div><h3>语言模型</h3><p>豆包 Seed</p></div>
+              <div><h3>语言模型</h3><p>豆包 Seed、智谱 GLM</p></div>
             </div>
             <p class="product-description">为应用接入流式对话、摘要和写作。按输入、缓存命中和输出 Token 计价。</p>
             <ul class="product-model-list" aria-label="可选语言模型">
               <li><code>doubao-seed-2.1-lite</code><span>日常对话与写作</span></li>
               <li><code>doubao-seed-2.1-pro</code><span>复杂文本与代码</span></li>
+              <li><code>glm-5.4</code><span>深度推理与代码生成</span></li>
             </ul>
             <div class="product-actions"><a class="button secondary" href="/console/#models?type=text">体验对话</a><a class="landing-link" href="/docs/#chat">对话 API 文档</a></div>
           </article>

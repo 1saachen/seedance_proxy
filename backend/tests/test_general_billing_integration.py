@@ -1,21 +1,89 @@
 import csv
 from datetime import UTC, datetime
 from io import StringIO
+import json
 from types import SimpleNamespace
 
 import httpx
 from fastapi.testclient import TestClient
 
-from app import admin_operations, billing_cli, general_billing, general_models, statements
+from app import admin_operations, billing_cli, customer_price_estimates, general_billing, general_models, statements
 from app.config import Settings
 from app.main import create_app
 from test_admin_operations import _create_project, _customer_key, _login_admin
+from test_general_models import ARK_KEY, _app
 
 
 class BillingClock(datetime):
     @classmethod
     def now(cls, tz=None):
         return datetime(2026, 12, 2, tzinfo=UTC).astimezone(tz)
+
+
+def test_glm_chat_routes_with_the_project_key_and_settles_the_verified_token_tiers(tmp_path, monkeypatch):
+    calls = []
+    model = "glm-5.4"
+    upstream = "glm-5-4-261123"
+
+    def ark(request):
+        assert request.url == httpx.URL("https://ark.cn-beijing.volces.com/api/v3/chat/completions")
+        assert request.headers["Authorization"] == "Bearer " + ARK_KEY
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "synthetic-glm-call", "model": upstream,
+            "choices": [{"message": {"role": "assistant", "reasoning_content": "分析", "content": "答复"}}],
+            "usage": {"prompt_tokens": 200, "prompt_tokens_details": {"cached_tokens": 20},
+                      "completion_tokens": 50, "total_tokens": 250},
+        })
+
+    clock = SimpleNamespace(time=lambda: datetime(2026, 12, 4, 4, tzinfo=UTC).timestamp())
+    monkeypatch.setattr(general_models, "time", clock)
+    monkeypatch.setattr(customer_price_estimates, "time", clock)
+    with TestClient(_app(tmp_path / "glm.sqlite", ark)) as client:
+        admin = _login_admin(client)
+        customer = _create_project(client, admin, "glm@example.test")
+        business = {"Authorization": "Bearer " + _customer_key(client, customer["email"])["secret"]}
+        project = "/api/admin/projects/" + customer["id"]
+        models = client.get("/v1/models", headers=business).json()["data"]
+        assert {"id": model, "object": "model", "owned_by": "volcengine", "type": "text"} in models
+        assert all(item["id"] != upstream for item in models)
+
+        prices = "/api/admin/prices/volcengine"
+        effective = "2026-12-04T00:00:00+08:00"
+        selection = {"kind": "text", "upstreamModel": upstream, "effectiveAt": effective}
+        preview = client.get(prices + "/preview", params=selection).json()
+        assert client.post(prices + "/apply", headers=admin, json={
+            **selection, "previewToken": preview["previewToken"],
+        }).json() == {"createdCount": 3, "skippedCount": 0}
+        assert client.post(project + "/billing-terms", headers=admin, json={
+            "enabled": True, "payableBps": 8000, "effectiveAt": effective,
+        }).status_code == 200
+        assert client.patch(project + "/spend-controls", headers=admin, json={"monthlyBudget": "9"}).status_code == 200
+
+        chat = "/v1/chat/completions"
+        payload = {"model": model, "messages": [{"role": "user", "content": "你好"}]}
+        assert client.post(chat, headers=business, json={**payload, "thinking": {"type": "disabled"}}).status_code == 422
+        assert client.post(chat, headers=business, json={**payload, "model": upstream}).status_code == 422
+        limited = client.post(chat, headers=business, json={**payload, "max_tokens": 100})
+        assert limited.status_code == 429 and limited.json()["detail"]["code"] == "project_budget_exceeded"
+        assert not calls
+
+        csrf = {"X-CSRF-Token": client.get("/api/customer/me").json()["csrfToken"]}
+        quote = client.post("/api/customer/price-estimate", headers=csrf, json={
+            "modality": "text", "model": model, "inputTokens": 200, "outputTokens": 50,
+        }).json()
+        assert (quote["minMicros"], quote["maxMicros"]) == (2400, 2400)
+        result = client.post(chat, headers=business, json={**payload, "max_completion_tokens": 100})
+        assert result.status_code == 200, result.text
+        assert calls == [{**payload, "model": upstream, "stream": False, "max_completion_tokens": 100}]
+        body = result.json()
+        assert body["model"] == model and body["choices"][0]["message"]["content"] == "答复"
+        assert body["usage"] == {"prompt_tokens": 200, "completion_tokens": 50, "total_tokens": 250}
+        charge = client.get(f"/api/customer/usage/calls/{body['id']}/charge").json()
+        # 180 uncached × 8 + 20 cached × 2 + 50 output × 28 = 2880 micros before the project discount.
+        assert charge == {"id": body["id"], "status": "priced", "amount": "0.002304"}
+        statement = client.get(project + "/statements/2026-12").json()
+        assert statement["summary"]["usageCalls"] == 1 and statement["summary"]["amount"] == charge["amount"]
 
 
 def test_platform_prices_flow_from_llm_and_image_calls_into_frozen_bill(tmp_path, monkeypatch):

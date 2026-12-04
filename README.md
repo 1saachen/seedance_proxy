@@ -1,6 +1,6 @@
 # Rich 中转
 
-Rich 中转为客户项目提供统一的火山方舟模型 API。客户使用各自的业务 Key，可调用豆包文本和 Seedream 图片模型。服务端使用实例配置的官方 Ark Key。
+Rich 中转为客户项目提供统一的火山方舟模型 API。客户使用各自的业务 Key，可调用豆包 Seed、智谱 GLM-5.4 文本模型和 Seedream 图片模型。服务端使用实例配置的官方 Ark Key。
 
 平台提供客户工作台、项目用量查询和运营管理端。客户可在已开通微信支付的实例为项目账户充值。管理员可按项目开通视频能力，包括模型发现、任务接口、参考素材和专属手册。
 
@@ -115,8 +115,10 @@ pnpm dev
 | 常规模型能力 | 接口 | 模型别名 |
 | --- | --- | --- |
 | 模型发现 | `GET /v1/models` | 查看当前业务 Key 可见的模型 |
-| 文本对话，支持普通和流式响应 | `POST /v1/chat/completions` | `doubao-seed-2.1-lite`、`doubao-seed-2.1-pro` |
+| 文本对话，支持普通和流式响应 | `POST /v1/chat/completions` | `doubao-seed-2.1-lite`、`doubao-seed-2.1-pro`、`glm-5.4` |
 | 文生图和公网 HTTPS 参考图片 | `POST /v1/images/generations` | `doubao-seedream-5.5`、`doubao-seedream-5.0-pro` |
+
+接入 GLM-5.4 时，在 `SEEDANCE_ARK_API_KEY` 所属方舟账号开通 `glm-5-4-261123`。客户请求沿用本站业务 Key，例如 `{"model":"glm-5.4","messages":[{"role":"user","content":"解释二分查找"}]}`。GLM-5.4 始终开启深度思考，可省略 `thinking`，也可传 `{"type":"enabled"}`。`max_completion_tokens` 限制思考和回答的总 Token 数。[方舟模型列表](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-list) · [深度思考](https://ark.volcengine.com/region:cn-beijing/docs/deep-thinking)
 
 两类请求 JSON 上限为 1 MiB。分配足够的客户端和网关超时时间，供方舟生成图片或继续文本流式响应。启用计费的项目按调用创建时生效的平台价和项目折扣计价，文本按实际 Token、图片按参考图及实际生成图片计入月账单。缺少适用价目或必要用量时显示「待计价」。新增别名依赖方舟账号开通对应模型。
 
@@ -272,7 +274,9 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 
 ### 配置价目与项目折扣
 
-管理端提供火山方舟中国站在线推理刊例价快照。当前快照对应 2026 年 11 月 26 日版公开文档，于 11 月 27 日核对，覆盖 9 个模型的 41 个档位。Seedance 的 28 档按实际输出分辨率和有无视频输入区分。Seed 2.1 Lite、Pro 的 6 档区分普通输入、缓存命中输入和输出 Token。Seedream 5.5、5.0 Pro 的 7 档按输入图和实际输出像素分档，单位为元／张。 [火山方舟模型价格](https://docs.volcengine.com/docs/ark/model-pricing?lang=zh&redirect=1)
+管理端提供火山方舟中国站常规在线推理刊例价。当前目录采用 2026 年 12 月 3 日版官网价目，12 月 4 日核对，覆盖 10 个模型、44 个档位。Seedance 的 28 档按实际输出分辨率和有无视频输入区分。Seed 2.1 Lite、Pro 和 GLM-5.4 的 9 档区分普通输入、缓存命中输入和输出 Token。GLM-5.4 这三档的官网参考价分别为每百万 Token 8 元、2 元和 28 元。Seedream 5.5、5.0 Pro 的 7 档按输入图和实际输出像素分档，单位为元／张。[火山方舟模型价格](https://ark.volcengine.com/region:cn-beijing/docs/model-pricing)
+
+按官网比例导入时，生效时间自北京时间 12 月 4 日零时起可选 GLM-5.4。11 月 27 日至 12 月 3 日的导入使用此前核对的 41 档价目。
 
 平台价按「官网单价 × 平台比例」计算，例如 50% 为官网五折。可以对全部模型、一个类别或一个具体模型设置比例，也可以直接录入单档金额。未设置平台价的档位仍显示官网参考价。按比例设置时，预览会列出所选范围内各档位的官网价、生效时点的原平台价和拟生效价，并提示冲突与后续排期。核对后确认，同价档位自动跳过，价目版本与审计同时提交。
 

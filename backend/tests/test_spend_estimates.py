@@ -14,6 +14,8 @@ def test_text_estimates_include_thinking_unless_combined_limit_or_disabled():
     assert estimate_text(TEXT, max_tokens=100, thinking_disabled=True) == 839_131
     assert estimate_text(TEXT, max_tokens=100) == 1_546_920
     assert estimate_text(TEXT, thinking_disabled=True) == 849_920
+    assert estimate_text("glm-5-4-261123", max_tokens=100) == 12_061_424
+    assert estimate_text("glm-5-4-261123", max_completion_tokens=100) == 8_391_408
     assert estimate_text("unknown") is None
 
 

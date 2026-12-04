@@ -1,12 +1,26 @@
 """Official mainland Ark online inference list prices for this model catalog."""
 
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
-SNAPSHOT_VERSION = "2026-11-26"
-VERIFIED_ON = "2026-11-27"
 SOURCE_URL = "https://docs.volcengine.com/docs/ark/model-pricing?lang=zh&redirect=1"
-SOURCE_LABEL = f"火山方舟官网在线推理刊例价（{SNAPSHOT_VERSION}）"
 MICROS_PER_YUAN = 1_000_000
+
+
+class PriceSnapshot(NamedTuple):
+    version: str
+    verified_on: str
+
+    @property
+    def starts_at(self) -> int:
+        midnight = datetime.fromisoformat(self.verified_on).replace(tzinfo=timezone(timedelta(hours=8)))
+        return int(midnight.timestamp())
+
+
+NOVEMBER_SNAPSHOT = PriceSnapshot("2026-11-26", "2026-11-27")
+CURRENT_SNAPSHOT = PriceSnapshot("2026-12-03", "2026-12-04")
+# GLM-5.4 is the only change between these snapshots.
+MODEL_FIRST_SNAPSHOT = {"glm-5-4-261123": CURRENT_SNAPSHOT}
 
 # Yuan per million Tokens in the order without input video, with input video.
 _PRICE_BANDS = (
@@ -46,6 +60,7 @@ GENERAL_METERS = {
     "text": {
         "doubao-seed-2-1-lite-260915": _TEXT_METERS,
         "doubao-seed-2-1-pro-260915": _TEXT_METERS,
+        "glm-5-4-261123": _TEXT_METERS,
     },
     "image": {
         "doubao-seedream-5-5-261028": {
@@ -68,6 +83,9 @@ _GENERAL_PRICE_MICROS = {
     ("text", "doubao-seed-2-1-pro-260915", "input_tokens"): 6_000_000,
     ("text", "doubao-seed-2-1-pro-260915", "cached_input_tokens"): 1_200_000,
     ("text", "doubao-seed-2-1-pro-260915", "output_tokens"): 30_000_000,
+    ("text", "glm-5-4-261123", "input_tokens"): 8_000_000,
+    ("text", "glm-5-4-261123", "cached_input_tokens"): 2_000_000,
+    ("text", "glm-5-4-261123", "output_tokens"): 28_000_000,
     ("image", "doubao-seedream-5-5-261028", "input_image"): 50_000,
     ("image", "doubao-seedream-5-5-261028", "output_image_up_to_2_61m"): 130_000,
     ("image", "doubao-seedream-5-5-261028", "output_image_2_61m_to_4_63m"): 230_000,

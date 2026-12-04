@@ -122,10 +122,12 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         assert not any(secret in repr(record) for secret in (ARK_KEY, "local-only-prompt", "A reply"))
 
 
-def test_streaming_delivers_chunks_and_records_opt_in_and_hidden_usage(tmp_path: Path):
+@pytest.mark.parametrize("model", [TEXT_MODEL, "glm-5.4"])
+def test_streaming_delivers_chunks_and_records_opt_in_and_hidden_usage(tmp_path: Path, model):
     calls = []
     complete = [
-        {"model": "internal", "id": "internal", "choices": [{"delta": {"role": "assistant", "content": "你好"}}]},
+        {"model": "internal", "id": "internal", "choices": [{"delta": {"role": "assistant", "reasoning_content": "分析"}}]},
+        {"choices": [{"delta": {"content": "你好"}}]},
         {"choices": [], "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7,
                                  "prompt_tokens_details": {"cached_tokens": 0}}},
     ]
@@ -133,6 +135,7 @@ def test_streaming_delivers_chunks_and_records_opt_in_and_hidden_usage(tmp_path:
     def provider(request):
         sent = json.loads(request.content)
         calls.append(sent)
+        assert sent["model"] == general_models.TEXT_MODELS[model]
         assert sent["stream"] and sent["stream_options"] == {"include_usage": True}
         assert request.headers["accept"] == "text/event-stream"
         chunks = b"".join(b"data: " + json.dumps(obj).encode() + b"\r\n\r\n" for obj in complete)
@@ -145,19 +148,19 @@ def test_streaming_delivers_chunks_and_records_opt_in_and_hidden_usage(tmp_path:
         with client.app.state.db.connect() as connection:
             key_limits.set_limits(connection, key_id, 1, None)
         for include_usage in (True, False):
-            with client.stream(
-                "POST", CHAT_PATH, headers=headers, json=_chat(stream=True, stream_options={"include_usage": include_usage}),
-            ) as response:
+            body = _chat(model=model, stream=True, stream_options={"include_usage": include_usage})
+            with client.stream("POST", CHAT_PATH, headers=headers, json=body) as response:
                 assert response.status_code == 200
                 assert response.headers["x-accel-buffering"] == "no"
                 assert response.headers["cache-control"] == "no-store"
                 frames = [line[len("data: "):] for line in response.iter_lines() if line.startswith("data: ")]
             assert frames[-1] == "[DONE]"
             parsed = [json.loads(frame) for frame in frames[:-1]]
-            assert parsed[0]["choices"][0]["delta"] == {"role": "assistant", "content": "你好"}
-            assert all(item["model"] == TEXT_MODEL and item["id"].startswith("chatcmpl-") for item in parsed)
+            assert parsed[0]["choices"][0]["delta"] == {"role": "assistant", "reasoning_content": "分析"}
+            assert parsed[1]["choices"][0]["delta"] == {"content": "你好"}
+            assert all(item["model"] == model and item["id"].startswith("chatcmpl-") for item in parsed)
             assert (parsed[-1].get("usage") is not None) == include_usage
-        broken = client.post(CHAT_PATH, headers=headers, json=_chat(stream=True))
+        broken = client.post(CHAT_PATH, headers=headers, json=_chat(model=model, stream=True))
         assert broken.status_code == 200 and "model_result_unknown" in broken.text
         usage = client.get(USAGE_PATH).json()
         assert usage["summary"]["textCalls"] == 2

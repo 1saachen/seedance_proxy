@@ -57,10 +57,11 @@ def _yuan(micros: int) -> str:
     return format(Decimal(micros).scaleb(-6), ".6f")
 
 
-def source_label(payable_bps: int) -> str:
+def source_label(payable_bps: int, version: str) -> str:
+    label = f"火山方舟官网在线推理刊例价（{version}）"
     if payable_bps == billing.BASIS_POINTS:
-        return volcengine_prices.SOURCE_LABEL
-    return f"{volcengine_prices.SOURCE_LABEL}（平台基础价比例 {Decimal(payable_bps) / 100}%）"
+        return label
+    return f"{label}（平台基础价比例 {Decimal(payable_bps) / 100}%）"
 
 
 def _video_tiers(models: dict[str, tuple[str, tuple[str, ...]]]) -> list[tuple[dict, int]]:
@@ -130,7 +131,10 @@ def catalog(connection: sqlite3.Connection, as_of: int, models: dict[str, tuple[
             "unitPrice": _yuan(active["unit_price_micros"]) if active is not None else None,
             "nextEffectiveAt": future["effectiveAt"] if future is not None else None,
         })
-    return {"items": items, "verifiedOn": volcengine_prices.VERIFIED_ON, "sourceUrl": volcengine_prices.SOURCE_URL}
+    return {
+        "items": items, "verifiedOn": volcengine_prices.CURRENT_SNAPSHOT.verified_on,
+        "sourceUrl": volcengine_prices.SOURCE_URL,
+    }
 
 
 def preview(
@@ -138,10 +142,17 @@ def preview(
     *, kind: PriceScope = "video", payable_bps: int = billing.BASIS_POINTS, upstream_model: str | None = None,
 ) -> dict:
     tiers = _catalog_tiers(models, kind)
+    snapshot = volcengine_prices.CURRENT_SNAPSHOT
+    if effective_at < snapshot.starts_at:
+        snapshot = volcengine_prices.NOVEMBER_SNAPSHOT
+        tiers = [
+            (tier, price) for tier, price in tiers
+            if tier["upstreamModel"] not in volcengine_prices.MODEL_FIRST_SNAPSHOT
+        ]
 
     payload = {
-        "version": volcengine_prices.SNAPSHOT_VERSION,
-        "verifiedOn": volcengine_prices.VERIFIED_ON,
+        "version": snapshot.version,
+        "verifiedOn": snapshot.verified_on,
         "sourceUrl": volcengine_prices.SOURCE_URL,
         "effectiveAt": _effective_iso(effective_at),
         "kind": kind,
@@ -152,7 +163,7 @@ def preview(
         if not tiers:
             raise InvalidPriceModelError
         payload["upstreamModel"] = upstream_model
-    source = source_label(payable_bps)
+    source = source_label(payable_bps, snapshot.version)
     state = []
     items = []
     for tier, official_price in tiers:
