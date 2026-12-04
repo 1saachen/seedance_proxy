@@ -3,17 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>语言模型与生图模型 API 开发文档 | Rich 中转</title>
+    <title>模型体验与 API 接入 | Rich 中转开发文档</title>
     <meta name="description" content="Rich 中转接入手册。查看鉴权、豆包 Seed 与 GLM-5.4 对话、Seedream 图片生成及用量查询。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:site_name" content="Rich 中转" />
-    <meta property="og:title" content="语言模型与生图模型 API 开发文档 | Rich 中转" />
+    <meta property="og:title" content="模型体验与 API 接入 | Rich 中转开发文档" />
     <meta property="og:description" content="在应用中调用火山方舟文本与图片模型。" />
     <meta name="theme-color" content="#f3f5fa" />
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/docs-assets/reference.css" />
     <script defer src="/docs-assets/reference.js"></script>
+    <script type="module" src="/src/docs-workspace.js"></script>
   </head>
   <body class="docs-page">
     <a class="skip-link" href="#docs-main">跳到正文</a>
@@ -24,7 +25,7 @@
         </a>
         <nav class="public-nav" aria-label="主导航">
           <a href="/">首页</a>
-          <a class="button secondary" href="/console/">登录工作台</a>
+          <a class="button secondary" href="/console/" data-workspace-link>工作台</a>
         </nav>
       </header>
     </div>
@@ -43,7 +44,7 @@
       </nav>
       <main id="docs-main" class="docs-main">
         <header>
-          <h1>语言模型与生图模型 API</h1>
+          <h1>模型体验与 API 接入</h1>
           <p>用项目的业务 API Key 调用豆包 Seed、智谱 GLM-5.4 语言模型和 Seedream 生图模型。也可以先在工作台<a href="/console/#models?type=text">体验对话</a>或<a href="/console/#models?type=image">体验生图</a>。</p>
         </header>
 

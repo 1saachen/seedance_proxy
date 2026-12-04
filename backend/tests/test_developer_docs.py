@@ -48,6 +48,7 @@ def test_video_manual_and_schema_require_a_live_project_grant(tmp_path):
         response = client.get(VIDEO_MANUAL)
         assert response.status_code == 200
         assert "Seedance API" in response.text and "/docs-assets/reference.css" in response.text
+        assert "返回工作台" in response.text
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["content-security-policy"].startswith("default-src 'none'")
         video_schema = client.get(VIDEO_MANUAL + "/openapi.json").json()["paths"]
