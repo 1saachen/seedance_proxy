@@ -14,7 +14,7 @@ function AuthFrame({ children }) {
       <main className="auth-main">
         {children}
         <aside className="auth-access" aria-labelledby="auth-access-title">
-          <h2 id="auth-access-title">语言与生图 API</h2>
+          <h2 id="auth-access-title">模型体验</h2>
           <p>使用一个项目密钥，把对话和图像生成接入你的应用。</p>
           <a href="/docs/#chat">豆包 Seed 与 GLM-5.4 对话接口 <span aria-hidden="true">↗</span></a>
           <a href="/docs/#images">Seedream 图像接口 <span aria-hidden="true">↗</span></a>
@@ -50,9 +50,9 @@ function AuthForm({ onAuthenticated, notice }) {
   return (
     <AuthFrame>
       <section className="auth-card" aria-labelledby="auth-title">
-        <h1 id="auth-title">{registering ? '创建客户账号' : '登录客户工作台'}</h1>
+        <h1 id="auth-title">{registering ? '创建客户账号' : '登录工作台'}</h1>
         <p>
-          {registering ? '使用邮箱创建账号后，即可访问客户工作台。' : '使用你的项目账号继续。'}
+          {registering ? '使用邮箱创建账号后，即可访问工作台。' : '使用你的项目账号继续。'}
         </p>
         {notice && (
           <p className="notice" role="status">

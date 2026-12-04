@@ -2,11 +2,11 @@
 
 Rich 中转为客户项目提供统一的火山方舟模型 API。客户使用各自的业务 Key，可调用豆包 Seed、智谱 GLM-5.4 文本模型和 Seedream 图片模型。服务端使用实例配置的官方 Ark Key。
 
-平台提供客户工作台、项目用量查询和运营管理端。客户可在已开通微信支付的实例为项目账户充值。管理员可按项目开通视频能力，包括模型发现、任务接口、参考素材和专属手册。
+平台提供工作台、项目用量查询和运营管理端。客户可在已开通微信支付的实例为项目账户充值。管理员可按项目开通视频能力，包括模型发现、任务接口、参考素材和专属手册。
 
 ## 本地运行
 
-后端需要 Python 3.11 及以上，并要求 Python 的 SQLite 运行库为 3.35.0 及以上。用 `python -c "import sqlite3; print(sqlite3.sqlite_version)"` 检查实际版本。客户工作台需要 Node.js 22.13 及以上和 pnpm。后端从运行进程的环境变量读取配置，默认使用本地 SQLite。 [SQLite RETURNING 支持说明](https://www.sqlite.org/lang_returning.html) · [示例配置](.env.example)
+后端需要 Python 3.11 及以上，并要求 Python 的 SQLite 运行库为 3.35.0 及以上。用 `python -c "import sqlite3; print(sqlite3.sqlite_version)"` 检查实际版本。工作台需要 Node.js 22.13 及以上和 pnpm。后端从运行进程的环境变量读取配置，默认使用本地 SQLite。 [SQLite RETURNING 支持说明](https://www.sqlite.org/lang_returning.html) · [示例配置](.env.example)
 
 在仓库根目录执行：
 
@@ -18,7 +18,7 @@ $env:SEEDANCE_REGISTRATION_ENABLED = "true"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-在另一个终端启动客户工作台：
+在另一个终端启动工作台：
 
 ```powershell
 cd web
@@ -26,11 +26,11 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-通过前端控制台打印的本地地址访问，客户工作台入口为 `/console/`，开发者手册入口为 `/docs/`。开发服务器将 API 请求代理到本地后端。公开部署前应启用 HTTPS 和 Secure Cookie，并控制客户开通流程。注册默认关闭。
+通过前端控制台打印的本地地址访问，工作台入口为 `/console/`，开发者手册入口为 `/docs/`。开发服务器将 API 请求代理到本地后端。公开部署前应启用 HTTPS 和 Secure Cookie，并控制客户开通流程。注册默认关闭。
 
 ## 客户模型清单
 
-在首页或客户工作台点「模型清单」（`/console/#prices`）。用客户账号登录即可查看每个模型的计费档位和单价，无需业务 Key。文本区分普通输入、缓存命中输入和输出，单位为元／百万 Token。图片按参考图和输出像素分档，单位为元／张。已获视频授权的项目还能按分辨率及有无视频输入查看每百万输出 Token 的单价。
+在首页或工作台点「模型清单」（`/console/#prices`）。用客户账号登录即可查看每个模型的计费档位和单价，无需业务 Key。文本区分普通输入、缓存命中输入和输出，单位为元／百万 Token。图片按参考图和输出像素分档，单位为元／张。已获视频授权的项目还能按分辨率及有无视频输入查看每百万输出 Token 的单价。
 
 「项目单价」取当前生效的平台单价乘以本项目应付比例。项目尚未启用计费时，页面显示平台单价。缺少生效平台价的档位显示「待定价」。实际调用按创建时生效的价目和条款结算。
 
@@ -101,7 +101,7 @@ pnpm dev
 
 首页和工作台概览分别提供「语言模型」和「生图模型」入口，可直接打开 `/console/#models?type=text` 或 `/console/#models?type=image`。管理员开通视频能力后，该项目的工作台才显示视频体验、任务记录和授权手册 `/api/customer/docs/video`。
 
-- 在「语言与生图」的「输入」区选择模型。选项标注文本或图片类型，提示词、生成操作和高级参数随模型切换。连接本项目的业务 Key 前可预览参数，连接后显示该 Key 实际可用的模型。也可以创建临时 Key 自动连接，在「API 接入」查看到期时间或提前撤销。结果支持预览和 JSON。
+- 在「模型体验」的「输入」区选择模型。选项标注文本或图片类型，提示词、生成操作和高级参数随模型切换。连接本项目的业务 Key 前可预览参数，连接后显示该 Key 实际可用的模型。也可以创建临时 Key 自动连接，在「API 接入」查看到期时间或提前撤销。结果支持预览和 JSON。
 - 「高级参数」显示填写示例和范围。文本温度为 0–2，Top P 为 0–1。Rich 的回答 Token 上限可填 1–65,536，仅限制最终回答。图片参考图填写公开可访问的 HTTPS 图片直链，输出可选 PNG 或 JPEG。尺寸可选预设，也可以填写 `1024x1024` 这样的宽高。自定义尺寸的总像素数下限为 921,600，Seedream 5.5 上限为 8,294,400，Seedream 5.0 Pro 上限为 4,624,220，最长边与最短边的比值最高为 16:1。 [方舟对话接口](https://docs.volcengine.com/docs/ark/chat-api?lang=zh) · [方舟图片生成接口](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh)
 - 「在线体验」和「API」里的「复制当前请求」会将当前提示词、模型和高级参数生成为 Bash/cURL 命令。命令使用环境变量传入业务 Key，图片参考地址保留用户输入的查询参数。视频使用已经登记的本站素材 ID，尚未登记的本地文件有待替换的占位符。空表单在「API」页提供标明用途的示例。[体验页交互参考](https://fal.ai/models/bytedance/seedream/v5/pro/edit)
 - 「本次费用预估」按当前项目的生效平台价和折扣计算。语言模型显示假设的输入和输出 Token，图片按参考图张数及输出像素档位，视频按型号、输出规格和参考视频情况估算。自动时长或素材尺寸影响金额时，页面显示参考上限、范围或无法估算的原因。生成成功后按返回的调用 ID 查看实际折后金额或「待计价」「项目未计费」状态。
@@ -116,7 +116,7 @@ pnpm dev
 
 客户账号密码长度为 8 至 128 个字符。客户登录后可领取或撤销站内业务 Key。凭证只在创建时返回完整值。调用下列接口使用 `Authorization: Bearer <业务 Key>`。
 
-客户工作台通过同源 `POST /api/customer/keys` 创建长期 Key，通过 `POST /api/customer/keys/temporary` 创建临时 Key。两个接口都使用客户会话和 CSRF 校验。临时 Key 请求 JSON 包含 `name` 和整数 `expiresInSeconds`，有效期范围为 900 至 86400 秒。创建和列表响应中的 `expiresAt` 是 UTC 时间，长期 Key 为 `null`。到期后，服务端立即拒绝该 Key 的新业务请求，返回 `401 invalid_api_key`。已经受理的任务继续处理，历史用量和账单可按原 Key 核对。
+工作台通过同源 `POST /api/customer/keys` 创建长期 Key，通过 `POST /api/customer/keys/temporary` 创建临时 Key。两个接口都使用客户会话和 CSRF 校验。临时 Key 请求 JSON 包含 `name` 和整数 `expiresInSeconds`，有效期范围为 900 至 86400 秒。创建和列表响应中的 `expiresAt` 是 UTC 时间，长期 Key 为 `null`。到期后，服务端立即拒绝该 Key 的新业务请求，返回 `401 invalid_api_key`。已经受理的任务继续处理，历史用量和账单可按原 Key 核对。
 
 用实例的 API 地址和业务 Key，从终端、API 客户端或应用发起请求。建议先调用模型列表，确认地址、Key 和可用模型。文本和图片的请求示例见[开发者手册](web/docs/index.html)。公开 OpenAPI 位于 `/openapi.json`。
 
@@ -134,7 +134,7 @@ GLM-5.4 的普通和流式对话都由中转站自动在发给方舟的 JSON 顶
 
 同一业务 Key 的文本、图片和视频共用一个并发上限。正在处理的文本或图片请求各占一席，流式对话在完成或断开后释放。已设置的 Key 上限自动适用于共享并发，未设置的 Key 仍不限。并发已满时，新推理请求返回 `429 key_concurrency_exceeded`。模型列表和查询接口不占并发。通过 RPM 检查后，按原幂等键重试图片或视频仍可复用已有请求。
 
-RPM 按滑动 60 秒窗口统计。模型列表、生成、查询和素材等业务 API 的有效 Key 请求在通过 RPM 检查时计一次，包括之后被并发或业务校验拒绝的请求。客户工作台会话、后台查单、取件链接和 RPM 已拒绝的请求不计入。超过上限返回 `429 key_rpm_exceeded`，客户端可按 `Retry-After` 等待后重试。
+RPM 按滑动 60 秒窗口统计。模型列表、生成、查询和素材等业务 API 的有效 Key 请求在通过 RPM 检查时计一次，包括之后被并发或业务校验拒绝的请求。工作台会话、后台查单、取件链接和 RPM 已拒绝的请求不计入。超过上限返回 `429 key_rpm_exceeded`，客户端可按 `Retry-After` 等待后重试。
 
 ### 受授权的视频和素材接口
 
@@ -339,7 +339,7 @@ Invoke-RestMethod -Method Post -Uri "$env:BASE_URL/api/asset/create" `
 
 ### 筛选与导出项目用量
 
-客户工作台的「用量与账单」默认打开「月度账单」。用「年份」和「月份」下拉框切换账期，可核对整月应付金额，按需打开「查看账单明细」。确认后的账期可下载冻结账单。
+工作台的「用量与账单」默认打开「月度账单」。用「年份」和「月份」下拉框切换账期，可核对整月应付金额，按需打开「查看账单明细」。确认后的账期可下载冻结账单。
 
 切到「调用记录」，可按本项目业务 Key、模型和开始／结束日期筛选文本、图片及视频调用，历史用量仍可按已撤销或已过期的 Key 筛选。日期按北京时间的调用创建日计算，包含首尾两日。账期选择和调用筛选分别保留，概览图表可直接打开指定日期的调用记录。
 
@@ -396,7 +396,7 @@ cd backend
 
 ## 许可证
 
-本项目以 [Apache-2.0](LICENSE) 许可发布。客户工作台的信息架构参考 [New API 的公开示例](https://github.com/QuantumNous/new-api#screenshots)，源代码和界面资产为独立实现。
+本项目以 [Apache-2.0](LICENSE) 许可发布。工作台的信息架构参考 [New API 的公开示例](https://github.com/QuantumNous/new-api#screenshots)，源代码和界面资产为独立实现。
 
 ## 开发协作
 

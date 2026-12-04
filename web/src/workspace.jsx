@@ -17,7 +17,7 @@ const navigation = [
     label: '工作空间',
     items: [
       { id: 'overview', label: '项目概览', mark: '◫' },
-      { id: 'models', label: '语言与生图', mark: '◇', description: '选择豆包 Seed、GLM-5.4 或 Seedream，调试提示词和请求参数。' },
+      { id: 'models', label: '模型体验', mark: '◇', description: '选择豆包 Seed、GLM-5.4 或 Seedream，调试提示词和请求参数。' },
       { id: 'prices', label: '模型清单', mark: '≡' },
       { id: 'api', label: 'API 接入', mark: '⌘', description: '管理项目密钥，连接你的应用。' },
     ],
@@ -838,7 +838,7 @@ export function Workspace({ session, onSessionEnded }) {
       <header className="workspace-header">
         <div className="workspace-brand">
           <Wordmark />
-          <span className="workspace-context">客户工作台</span>
+          <span className="workspace-context">工作台</span>
         </div>
         <div className="account-menu">
           <span title={session.customer.email}>{session.customer.email}</span>
@@ -848,7 +848,7 @@ export function Workspace({ session, onSessionEnded }) {
         </div>
       </header>
       <aside className="workspace-sidebar">
-        <nav aria-label="客户工作台">
+        <nav aria-label="工作台">
           {navigation.filter(({ items }) => seedanceEnabled || items.some(item => !item.seedanceOnly)).map(({ label, items }) => (
             <div key={label} className="workspace-nav-group">
               <p>{label}</p>

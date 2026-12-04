@@ -239,7 +239,7 @@ button:disabled {
           <p>可以从终端、支持自定义请求的 API 客户端，或应用代码调用。调用前先准备下面两项信息。</p>
           <ul>
             <li>在工作台查看 <strong>API 地址（Base URL）</strong>，调用时把接口路径拼在地址后面。</li>
-            <li>登录<a href="/console/">客户工作台</a>，在「API 接入」创建并保存<strong>业务 API Key</strong>。完整 Key 只显示一次。</li>
+            <li>登录<a href="/console/">工作台</a>，在「API 接入」创建并保存<strong>业务 API Key</strong>。完整 Key 只显示一次。</li>
           </ul>
           <p>先发 <code>GET /v1/models</code> 确认可用模型。把请求地址设为 API 地址加 <code>/v1/models</code>，并添加 <code>Authorization: Bearer &lt;API_KEY&gt;</code> 请求头。</p>
           <p>从返回的 <code>data[].id</code> 选择模型，按<a href="#create-video">创建视频任务</a>的接口发送 JSON。若使用第三方客户端，需要支持该接口或能自定义 HTTP 请求。</p>
@@ -719,7 +719,7 @@ def verify_callback(api_key, timestamp, event_id, signature, raw_body):
       </main>
     </div>
     <footer class="public-footer page-width">
-      <span>Rich 中转</span><a href="/console/">客户工作台</a>
+      <span>Rich 中转</span><a href="/console/">工作台</a>
     </footer>
   </body>
 </html>

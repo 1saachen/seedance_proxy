@@ -50,7 +50,7 @@
         <section id="quickstart" aria-labelledby="quickstart-title">
           <h2 id="quickstart-title">快速接入</h2>
           <ol>
-            <li>登录<a href="/console/#api">客户工作台</a>，在「API 接入」创建并妥善保存业务 API Key。完整 Key 仅在创建时显示一次。</li>
+            <li>登录<a href="/console/#api">工作台</a>，在「API 接入」创建并妥善保存业务 API Key。完整 Key 仅在创建时显示一次。</li>
             <li>将工作台提供的 API 地址设为 <code>BASE_URL</code>。以下示例直接拼接完整接口路径。使用要求 OpenAI 兼容基址的工具时，基址应为 <code>$BASE_URL/v1</code>。</li>
             <li>发送 <code>GET /v1/models</code> 确认项目可用的模型 ID，再调用对应的接口。</li>
           </ol>
@@ -81,7 +81,7 @@ curl -fsS "$BASE_URL/v1/models" \
               </tbody>
             </table>
           </div>
-          <p>登录客户工作台，在<a href="/console/#prices">模型清单</a>中查看各档单价。</p>
+          <p>登录工作台，在<a href="/console/#prices">模型清单</a>中查看各档单价。</p>
         </section>
 
         <section id="chat" aria-labelledby="chat-title">
