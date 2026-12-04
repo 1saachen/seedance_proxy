@@ -165,7 +165,7 @@ function Overview({ customer, keys, month, onExpired }) {
         <section className="panel spend-panel" aria-labelledby="spend-heading">
           <div className="panel-head">
             <div>
-              <h2 id="spend-heading">近 7 日折后费用</h2>
+              <h2 id="spend-heading">近7日费用</h2>
               <p>按北京时间的调用创建日期归集，包含当日。</p>
             </div>
           </div>

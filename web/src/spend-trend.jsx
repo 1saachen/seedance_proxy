@@ -93,7 +93,7 @@ export function SpendTrend({ trend }) {
               <span key={value} />
             ))}
           </div>
-          <div className="spend-days" role="group" aria-label="每日折后费用，按模型堆叠">
+          <div className="spend-days" role="group" aria-label="每日费用，按模型堆叠">
             {days.map((day) => (
               <SpendDay key={day.date} day={day} limit={limit} />
             ))}
