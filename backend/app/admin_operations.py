@@ -11,13 +11,12 @@ from . import (
     volcengine_prices,
 )
 from .admin_auth import CurrentAdmin, record_audit
-from .model_api import SEEDANCE_MODELS
+from .model_api import VIDEO_PRICE_MODELS
 
 
 router = APIRouter(prefix="/api/admin", tags=["Admin operations"])
 Page = Annotated[int, Query(ge=1, le=1_000_000)]
 PageSize = Annotated[int, Query(alias="pageSize", ge=1, le=100)]
-PRICE_MODELS = {model.upstream_id: (name, model.video.resolutions) for name, model in SEEDANCE_MODELS.items()}
 PROJECT_SEARCH = """
     FROM projects AS project
     LEFT JOIN customer_accounts AS customer ON customer.project_id = project.id
@@ -398,7 +397,7 @@ def prices(
         "items": [_price_payload(row) for row in rows],
         "models": [
             {"id": model_id, "label": name, "resolutions": resolutions}
-            for model_id, (name, resolutions) in PRICE_MODELS.items()
+            for model_id, (name, resolutions) in VIDEO_PRICE_MODELS.items()
         ],
         "total": total, "page": page, "pageSize": page_size,
     }
@@ -409,7 +408,7 @@ def price_catalog(request: Request, _: CurrentAdmin) -> dict:
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN")
         try:
-            return official_price_import.catalog(connection, int(datetime.now(UTC).timestamp()), PRICE_MODELS)
+            return official_price_import.catalog(connection, int(datetime.now(UTC).timestamp()), VIDEO_PRICE_MODELS)
         except official_price_import.CatalogIncompleteError:
             raise _incomplete_price_catalog() from None
 
@@ -424,7 +423,8 @@ def _validated_unit_price(value: str, source: str) -> int:
 @router.post("/prices")
 def add_price(payload: PriceChange, request: Request, admin: CurrentAdmin) -> dict:
     effective_at = _effective_at(payload.effective_at)
-    if payload.upstream_model not in PRICE_MODELS or payload.resolution not in PRICE_MODELS[payload.upstream_model][1]:
+    model = VIDEO_PRICE_MODELS.get(payload.upstream_model)
+    if model is None or payload.resolution not in model[1]:
         raise _error(422, "invalid_price_model", "请选择目录中支持该分辨率的模型版本")
     unit_price = _validated_unit_price(payload.unit_price, payload.source)
     with request.app.state.db.connect() as connection:
@@ -502,7 +502,8 @@ def _official_price_preview(
 ) -> dict:
     try:
         return official_price_import.preview(
-            connection, effective_at, PRICE_MODELS, kind=kind, payable_bps=payable_bps, upstream_model=upstream_model,
+            connection, effective_at, VIDEO_PRICE_MODELS, kind=kind,
+            payable_bps=payable_bps, upstream_model=upstream_model,
         )
     except official_price_import.CatalogIncompleteError:
         raise _incomplete_price_catalog() from None

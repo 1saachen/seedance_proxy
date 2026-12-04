@@ -3,6 +3,7 @@ import { customerApi, requestErrorMessage } from './api.js';
 import { BillingPricing, BillingUsage, billingModelKinds } from './billing-lines.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { ModelPlayground } from './model-playground.jsx';
+import { ModelPriceList } from './model-prices.jsx';
 import { SpendTrend } from './spend-trend.jsx';
 import { formatDate, formatNumber, Status, statusNames } from './workbench-format.jsx';
 import { Wordmark } from './wordmark.jsx';
@@ -17,6 +18,7 @@ const navigation = [
     items: [
       { id: 'overview', label: '项目概览', mark: '◫' },
       { id: 'models', label: '语言与生图', mark: '◇', description: '选择豆包 Seed、GLM-5.4 或 Seedream，调试提示词和请求参数。' },
+      { id: 'prices', label: '模型价格', mark: '≡' },
       { id: 'api', label: 'API 接入', mark: '⌘', description: '管理项目密钥，连接你的应用。' },
     ],
   },
@@ -103,6 +105,11 @@ function LoadState({ state, children }) {
       </p>
     );
   return children(state.data);
+}
+
+function ModelPrices({ onExpired }) {
+  const prices = useRemote(customerApi.prices, onExpired);
+  return <LoadState state={prices}>{(catalog) => <ModelPriceList catalog={catalog} />}</LoadState>;
 }
 
 function UsageSummary({ summary }) {
@@ -784,7 +791,7 @@ export function Workspace({ session, onSessionEnded }) {
   const seedanceEnabled = session.capabilities?.seedance === true;
   const { section, day, showUsage } = route.section.seedanceOnly && !seedanceEnabled ? { section: sections[0], day: null } : route;
   const loadKeys = useCallback((signal) => customerApi.keys(signal), [section.id]);
-  const keys = useRemote(loadKeys, onSessionEnded);
+  const keys = useRemote(loadKeys, onSessionEnded, section.id !== 'prices');
 
   useEffect(() => {
     const onHashChange = () => setRoute(readRoute());
@@ -871,6 +878,7 @@ export function Workspace({ session, onSessionEnded }) {
           </p>
         )}
         {section.id === 'overview' && <Overview keys={keys} month={maxMonth} customer={session.customer} onExpired={onSessionEnded} />}
+        {section.id === 'prices' && <ModelPrices key={seedanceEnabled} onExpired={onSessionEnded} />}
         {section.id === 'api' && (
           <>
             <KeyPanel state={keys} csrfToken={session.csrfToken} onExpired={onSessionEnded} />

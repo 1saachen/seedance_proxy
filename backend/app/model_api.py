@@ -75,6 +75,7 @@ SEEDANCE_MODELS = {
     "doubao-seedance-2.0-fast": SeedanceModel("doubao-seedance-2-0-fast-260128", SEEDANCE_20_VARIANT),
     "doubao-seedance-2.0-mini": SeedanceModel("doubao-seedance-2-0-mini-260615", SEEDANCE_20_VARIANT),
 }
+VIDEO_PRICE_MODELS = {model.upstream_id: (alias, model.video.resolutions) for alias, model in SEEDANCE_MODELS.items()}
 MAX_CONTENT_ITEMS = 1 + max(
     model.video.max_reference_images + model.video.max_reference_videos + model.video.max_reference_audios
     for model in SEEDANCE_MODELS.values()

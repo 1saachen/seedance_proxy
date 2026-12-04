@@ -1,4 +1,4 @@
-"""Read-only project price estimates for the customer playground."""
+"""Read-only model prices and request estimates for the customer workspace."""
 
 import sqlite3
 import time
@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Body, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import billing, general_billing, general_models, model_access, model_api, spend_estimates
+from . import billing, general_billing, general_models, model_access, model_api, official_price_import, spend_estimates
 from .accounts import CurrentCustomer
 from .volcengine_prices import GENERAL_METERS
 
@@ -127,6 +127,29 @@ def _video_estimate(
     return _result("estimated", detail, estimated_amount(low_pixels, seconds), estimated_amount(high_pixels, seconds))
 
 
+def _project_payable_bps(connection: sqlite3.Connection, project_id: str, as_of: int) -> int | None:
+    terms = connection.execute("""
+        SELECT enabled, payable_bps FROM project_billing_terms
+        WHERE project_id = ? AND effective_at <= ? ORDER BY effective_at DESC LIMIT 1
+    """, (project_id, as_of)).fetchone()
+    return terms["payable_bps"] if terms is not None and terms["enabled"] else None
+
+
+@router.get("/prices")
+def model_prices(request: Request, customer: CurrentCustomer) -> dict:
+    now = int(time.time())
+    with request.app.state.db.connect() as connection:
+        connection.execute("BEGIN")
+        try:
+            return official_price_import.project_catalog(
+                connection, now, model_api.VIDEO_PRICE_MODELS,
+                include_video=model_access.has_seedance_access(connection, customer.project_id),
+                payable_bps=_project_payable_bps(connection, customer.project_id, now),
+            )
+        except official_price_import.CatalogIncompleteError:
+            raise HTTPException(503, {"code": "price_catalog_unavailable", "message": "模型价格暂时无法查询。"}) from None
+
+
 @router.post("/price-estimate")
 def price_estimate(
     payload: Annotated[TextEstimate | ImageEstimate | VideoEstimate, Body(discriminator="modality")],
@@ -153,12 +176,9 @@ def price_estimate(
             upstream = registry.get(payload.model)
             if upstream is None:
                 raise _invalid_parameters()
-        terms = connection.execute("""
-            SELECT enabled, payable_bps FROM project_billing_terms
-            WHERE project_id = ? AND effective_at <= ? ORDER BY effective_at DESC LIMIT 1
-        """, (customer.project_id, now)).fetchone()
-        if terms is None or not terms["enabled"]:
+        payable_bps = _project_payable_bps(connection, customer.project_id, now)
+        if payable_bps is None:
             return _result("unbilled", "当前项目未启用客户计费。")
         if isinstance(payload, VideoEstimate):
-            return _video_estimate(connection, payload, model, now, terms["payable_bps"])
-        return _general_estimate(connection, payload, upstream, now, terms["payable_bps"])
+            return _video_estimate(connection, payload, model, now, payable_bps)
+        return _general_estimate(connection, payload, upstream, now, payable_bps)

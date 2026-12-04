@@ -4,7 +4,8 @@ import {
   beijingTime, DataTable, Dialog, LoadState, Message, Pager, useAdminMutation, useAdminQuery, yuan,
 } from './admin-ui.jsx';
 import { formatDate, formatNumber } from './workbench-format.jsx';
-import { PriceCatalog, priceKinds, priceScopes, priceTier, priceUnit } from './admin-price-catalog.jsx';
+import { PriceCatalog } from './admin-price-catalog.jsx';
+import { priceKinds, priceScopes, priceTier, priceUnit } from './price-format.js';
 
 const auditActions = {
   'admin.created': '创建管理员',

@@ -58,15 +58,17 @@ test('customer read requests use same-origin cookies, no browser caching and exp
   const controller = new AbortController();
   await customerApi.me(controller.signal);
   await customerApi.keys(controller.signal);
+  await customerApi.prices(controller.signal);
   await customerApi.usage('2026-11', controller.signal);
 
   assert.deepEqual(
     fetch.mock.calls.map(({ arguments: [path] }) => path),
-    ['/api/customer/me', '/api/customer/keys', '/api/customer/usage?month=2026-11'],
+    ['/api/customer/me', '/api/customer/keys', '/api/customer/prices', '/api/customer/usage?month=2026-11'],
   );
   for (const {
     arguments: [, options],
   } of fetch.mock.calls) {
+    assert.equal(options.method, 'GET');
     assert.equal(options.credentials, 'same-origin');
     assert.equal(options.cache, 'no-store');
     assert.equal(options.signal, controller.signal);

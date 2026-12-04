@@ -1,9 +1,12 @@
+from decimal import Decimal
+
 from app import billing, general_model_prices, general_models, model_access
 from app.model_api import SEEDANCE_MODELS
 from test_accounts import _client, _register
 
 
 URL = "/api/customer/price-estimate"
+PRICES = "/api/customer/prices"
 TEXT = {"modality": "text", "model": "doubao-seed-2.1-lite", "inputTokens": 200, "outputTokens": 100}
 IMAGE = {"modality": "image", "model": "doubao-seedream-5.0-pro", "inputImages": 2, "size": "1024x1024"}
 VIDEO = {"modality": "video", "model": "doubao-seedance-2.5", "resolution": "720p", "duration": 5,
@@ -30,6 +33,89 @@ def _price(connection, kind, model, meter, price, effective_at=1):
         connection, kind=kind, upstream_model=registry[model], meter=meter,
         unit_price_micros=price, effective_at=effective_at, source="Synthetic platform rate",
     )
+
+
+def _catalog(client, **kwargs):
+    response = client.get(PRICES, **kwargs)
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    data = response.json()
+    return data["payableBps"], {model["id"]: model for model in data["models"]}
+
+
+def test_price_list_shows_effective_unit_rates_and_only_the_customer_project_terms(tmp_path):
+    with _client(tmp_path / "catalog.sqlite") as client:
+        assert client.get(PRICES).status_code == 401
+        first, csrf = _session(client, "buyer")
+        model_id = TEXT["model"]
+        with client.app.state.db.connect() as connection:
+            _price(connection, "text", model_id, "input_tokens", 100_001)
+            _price(connection, "text", model_id, "input_tokens", 900_000, effective_at=9_000_000_000)
+            _price(connection, "text", model_id, "output_tokens", 0)
+            billing.add_project_terms(connection, project_id=first, enabled=True, payable_bps=3333, effective_at=1)
+            billing.add_project_terms(connection, project_id=first, enabled=False, payable_bps=0, effective_at=9_000_000_000)
+        payable, models = _catalog(client)
+        assert payable == 3333
+        assert set(models) == general_models.TEXT_MODELS.keys() | general_models.IMAGE_MODELS.keys()
+        assert models[model_id]["unit"] == "million_tokens" and models[IMAGE["model"]]["unit"] == "image"
+        assert sum(len(model["tiers"]) for model in models.values()) == 16
+        tiers = {tier["meter"]: tier for tier in models[model_id]["tiers"]}
+        assert tiers["input_tokens"]["platformUnitPrice"] == "0.100001"
+        assert tiers["input_tokens"]["projectUnitPrice"] == "0.0333303333"
+        assert tiers["cached_input_tokens"]["platformUnitPrice"] is None
+        assert tiers["cached_input_tokens"]["projectUnitPrice"] is None
+        assert Decimal(tiers["cached_input_tokens"]["officialUnitPrice"]) > 0
+        assert Decimal(tiers["output_tokens"]["projectUnitPrice"]) == 0
+        estimate = _estimate(client, {**TEXT, "inputTokens": 1_000_000, "outputTokens": 1}, csrf)
+        assert estimate["minMicros"] == estimate["maxMicros"] == 33_330
+        assert _catalog(client) == (payable, models)
+
+        second, _ = _session(client, "other-buyer")
+        unbilled, reference = _catalog(client, params={"projectId": first})
+        assert unbilled is None
+        assert all(tier["projectUnitPrice"] is None for model in reference.values() for tier in model["tiers"])
+        assert reference[model_id]["tiers"][0]["platformUnitPrice"] == "0.100001"
+        with client.app.state.db.connect() as connection:
+            billing.add_project_terms(connection, project_id=second, enabled=True, payable_bps=0, effective_at=1)
+        free, other = _catalog(client)
+        assert free == 0 and Decimal(other[model_id]["tiers"][0]["projectUnitPrice"]) == 0
+        assert other[model_id]["tiers"][1]["projectUnitPrice"] is None
+        with client.app.state.db.connect() as connection:
+            billing.add_project_terms(connection, project_id=second, enabled=False, payable_bps=5000, effective_at=2)
+            for table in ("business_keys", "general_model_calls", "video_tasks"):
+                assert connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+        assert _catalog(client) == (unbilled, reference)
+
+
+def test_price_list_rechecks_video_access_and_returns_only_customer_facing_dimensions(tmp_path):
+    with _client(tmp_path / "catalog-access.sqlite") as client:
+        project, csrf = _session(client, "producer")
+        assert "seedance" not in client.get(PRICES, params={"includeVideo": True}).text.lower()
+        model_id = VIDEO["model"]
+        with client.app.state.db.connect() as connection:
+            model_access.set_seedance_access(connection, project, True)
+            billing.add_project_terms(connection, project_id=project, enabled=True, payable_bps=8000, effective_at=1)
+            billing.add_price(
+                connection, upstream_model=SEEDANCE_MODELS[model_id].upstream_id, resolution="720p",
+                contains_video_input=True, unit_price_micros_per_million=10_000_000,
+                effective_at=1, source="Private contract note",
+            )
+        _, models = _catalog(client)
+        assert {alias for alias, model in models.items() if model["kind"] == "video"} == set(SEEDANCE_MODELS)
+        assert sum(len(model["tiers"]) for model in models.values()) == 44
+        assert models[model_id]["unit"] == "million_tokens"
+        rates = {(tier["resolution"], tier["containsVideoInput"]): tier for tier in models[model_id]["tiers"]}
+        assert Decimal(rates["720p", True]["projectUnitPrice"]) == 8
+        assert rates["720p", False]["projectUnitPrice"] is None
+        response = client.get(PRICES)
+        for private_value in (SEEDANCE_MODELS[model_id].upstream_id, "Private contract note", "nextEffectiveAt"):
+            assert private_value not in response.text
+        with client.app.state.db.connect() as connection:
+            model_access.set_seedance_access(connection, project, False)
+        assert "seedance" not in client.get(PRICES).text.lower()
+        key = client.post("/api/customer/keys", json={"name": "reader"}, headers=csrf).json()["secret"]
+        client.cookies.clear()
+        assert client.get(PRICES, headers={"Authorization": f"Bearer {key}"}).status_code == 401
 
 
 def test_estimates_use_session_project_and_effective_discount_without_generating(tmp_path):

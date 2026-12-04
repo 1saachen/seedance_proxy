@@ -1,23 +1,6 @@
 import { DataTable } from './admin-ui.jsx';
+import { formatUnitPrice, priceKinds, priceScopes, priceTier, priceUnit } from './price-format.js';
 import { formatDate } from './workbench-format.jsx';
-
-export const priceKinds = { text: '文本', image: '图片', video: '视频' };
-export const priceScopes = { all: '全部模型', ...priceKinds };
-
-export function priceUnit(kind, unit) {
-  if (unit === 'image') return '元 / 张';
-  return kind === 'video' ? '元 / 百万输出 Token' : '元 / 百万 Token';
-}
-
-export function priceTier(row) {
-  if (row.kind !== 'video') return row.meterLabel;
-  return row.resolution + (row.containsVideoInput ? ' · 有视频输入' : ' · 无视频输入');
-}
-
-function catalogPrice(value) {
-  if (value == null) return '未设置';
-  return '¥' + String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
-}
 
 function ModelPrices({ rows, onEditTier, onEditModel }) {
   const model = rows[0];
@@ -35,10 +18,10 @@ function ModelPrices({ rows, onEditTier, onEditModel }) {
         {rows.map((row) => (
           <tr key={row.meter ?? [row.resolution, row.containsVideoInput].join(':')}>
             <td>{priceTier(row)}</td>
-            <td><span className="admin-catalog-mobile-label" aria-hidden="true">官网价</span>{catalogPrice(row.officialUnitPrice)}</td>
+            <td><span className="admin-catalog-mobile-label" aria-hidden="true">官网价</span>{formatUnitPrice(row.officialUnitPrice)}</td>
             <td>
               <span className="admin-catalog-mobile-label" aria-hidden="true">当前平台价</span>
-              <strong>{catalogPrice(row.unitPrice)}</strong>
+              <strong>{formatUnitPrice(row.unitPrice)}</strong>
               {row.nextEffectiveAt && <small>下次生效 {formatDate(row.nextEffectiveAt)}</small>}
             </td>
             <td><button className="admin-tier-action" type="button" onClick={() => onEditTier(row)}

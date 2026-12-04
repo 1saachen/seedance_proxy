@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import hashlib
@@ -121,19 +122,55 @@ def _catalog_tiers(models: dict[str, tuple[str, tuple[str, ...]]], kind: PriceSc
     return tiers
 
 
-def catalog(connection: sqlite3.Connection, as_of: int, models: dict[str, tuple[str, tuple[str, ...]]]) -> dict:
-    items = []
-    for tier, official_price in _catalog_tiers(models, "all"):
+def _active_catalog_tiers(
+    connection: sqlite3.Connection, as_of: int, models: dict[str, tuple[str, tuple[str, ...]]], kind: PriceScope,
+) -> Iterator[dict]:
+    for tier, official_price in _catalog_tiers(models, kind):
         active = _price_version(connection, tier, as_of, "active")
-        future = _price_version(connection, tier, as_of, "after")
-        items.append({
+        yield {
             **tier, "officialUnitPrice": _yuan(official_price),
             "unitPrice": _yuan(active["unit_price_micros"]) if active is not None else None,
+        }
+
+
+def catalog(connection: sqlite3.Connection, as_of: int, models: dict[str, tuple[str, tuple[str, ...]]]) -> dict:
+    items = []
+    for tier in _active_catalog_tiers(connection, as_of, models, "all"):
+        future = _price_version(connection, tier, as_of, "after")
+        items.append({
+            **tier,
             "nextEffectiveAt": future["effectiveAt"] if future is not None else None,
         })
     return {
         "items": items, "verifiedOn": volcengine_prices.CURRENT_SNAPSHOT.verified_on,
         "sourceUrl": volcengine_prices.SOURCE_URL,
+    }
+
+
+def project_catalog(
+    connection: sqlite3.Connection, as_of: int, models: dict[str, tuple[str, tuple[str, ...]]],
+    *, include_video: bool, payable_bps: int | None,
+) -> dict:
+    by_model = {}
+    kinds = ("text", "image", "video") if include_video else ("text", "image")
+    for kind in kinds:
+        for tier in _active_catalog_tiers(connection, as_of, models, kind):
+            alias = tier["label"]
+            model = by_model.setdefault(alias, {"id": alias, "kind": kind, "unit": tier["unit"], "tiers": []})
+            dimensions = ("resolution", "containsVideoInput") if kind == "video" else ("meter", "meterLabel")
+            platform_price = tier["unitPrice"]
+            project_price = None
+            if platform_price is not None and payable_bps is not None:
+                # Settlement rounds the total per call. Retain sub-microyuan precision in the unit rate.
+                project_price = format(Decimal(platform_price) * payable_bps / billing.BASIS_POINTS, "f")
+            model["tiers"].append({
+                **{key: tier[key] for key in dimensions},
+                "officialUnitPrice": tier["officialUnitPrice"], "platformUnitPrice": platform_price,
+                "projectUnitPrice": project_price,
+            })
+    return {
+        "models": list(by_model.values()), "payableBps": payable_bps,
+        "verifiedOn": volcengine_prices.CURRENT_SNAPSHOT.verified_on, "sourceUrl": volcengine_prices.SOURCE_URL,
     }
 
 
