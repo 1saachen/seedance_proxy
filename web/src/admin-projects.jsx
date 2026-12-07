@@ -304,7 +304,7 @@ function ProjectDetail({ project, onExpired, csrfToken, onModelAccessSaved }) {
         <dl className="admin-project-facts">
           <div><dt>项目 ID</dt><dd><code>{project.id}</code></dd></div>
           <div><dt>开通时间</dt><dd>{formatDate(project.createdAt)}</dd></div>
-          <div><dt>业务 Key</dt><dd>{project.activeKeys} 枚有效，{project.revokedKeys} 枚已撤销，{project.expiredKeys ?? 0} 枚已过期</dd></div>
+          <div><dt>业务 Key</dt><dd>{project.activeKeys} 枚有效，{project.revokedKeys} 枚已删除，{project.expiredKeys ?? 0} 枚已过期</dd></div>
         </dl>
       </div>
       <div className="admin-project-tabs" aria-label="项目功能">

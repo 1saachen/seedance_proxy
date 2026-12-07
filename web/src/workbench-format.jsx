@@ -1,7 +1,7 @@
 export const statusNames = {
   active: '有效',
-  disabled: '已撤销',
-  revoked: '已撤销',
+  disabled: '已停用',
+  revoked: '已删除',
   queued: '排队中',
   running: '运行中',
   in_progress: '进行中',

@@ -1052,8 +1052,8 @@ input {
   border-top: 1px solid var(--line);
   border-radius: 0 0 0.65rem 0.65rem;
 }
-.workspace .key-table table { min-width: 43rem; }
-.key-table td:is(:nth-child(4), :nth-child(5)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workspace .key-table table { min-width: 36rem; }
+.key-table td:is(:nth-child(3), :nth-child(4)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .workspace tbody tr:hover { background: #f9fafe; }
 table {
   width: 100%;
@@ -1145,17 +1145,17 @@ tbody th {
   background: var(--paper);
   user-select: all;
 }
-.revoke-dialog {
+.delete-key-dialog {
   width: min(calc(100% - 2rem), 28rem);
   padding: 1.25rem;
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   color: var(--text);
 }
-.revoke-dialog::backdrop {
+.delete-key-dialog::backdrop {
   background: #10172688;
 }
-.revoke-dialog p {
+.delete-key-dialog p {
   margin: 0.55rem 0 1rem;
   overflow-wrap: anywhere;
 }
@@ -1173,6 +1173,7 @@ tbody th {
   font-size: 0.9rem;
   color: var(--muted);
 }
+.console-code:last-child { margin-bottom: 1.2rem; }
 .guide-subsection { padding-top: 0.9rem; border-top: 1px solid var(--line); }
 .guide-subsection h3 { margin-inline: 1.2rem; font-size: 1rem; }
 

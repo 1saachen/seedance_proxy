@@ -178,7 +178,7 @@ function TaskRecordResults({ snapshot, filters, page, onPage, onRetry, onSelect 
 
 function resultErrorMessage(error) {
   if (error.status === 404) return '请填写创建此任务所用的 API Key。';
-  if (error.status === 401 || error.status === 403) return 'API Key 无效或已撤销。';
+  if (error.status === 401 || error.status === 403) return '请确认使用的是创建此任务的 API Key，且仍在有效期内。';
   return requestErrorMessage(error);
 }
 

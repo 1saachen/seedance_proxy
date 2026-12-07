@@ -43,7 +43,7 @@ export const customerApi = {
   createKey: (name, csrfToken, signal) => request('/keys', { method: 'POST', body: { name }, csrfToken, signal }),
   createTemporaryKey: (name, expiresInSeconds, csrfToken, signal) =>
     request('/keys/temporary', { method: 'POST', body: { name, expiresInSeconds }, csrfToken, signal }),
-  revokeKey: (id, csrfToken) => request(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken }),
+  deleteKey: (id, csrfToken) => request(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken }),
   verifyPlaygroundKey: (key, signal) => request('/playground/key', { bearerKey: key, signal }),
   prices: (signal) => request('/prices', { signal }),
   priceEstimate: (body, csrfToken, signal) => request('/price-estimate', { method: 'POST', body, csrfToken, signal }),

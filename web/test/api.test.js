@@ -152,7 +152,7 @@ test('API Key changes and logout send CSRF and never use a bearer secret', async
       : new Response(null, { status: 204 }),
   );
   assert.deepEqual(await customerApi.createKey('集成脚本', credential), created);
-  assert.equal(await customerApi.revokeKey('id/escape', credential), null);
+  assert.equal(await customerApi.deleteKey('id/escape', credential), null);
   assert.equal(await customerApi.logout(credential), null);
 
   const requests = fetch.mock.calls.map(({ arguments: args }) => args);

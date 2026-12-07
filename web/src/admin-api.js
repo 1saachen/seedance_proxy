@@ -84,7 +84,7 @@ export function adminErrorMessage(error) {
     case 'statement_amount_changed':
       return '应付金额已经变化，请刷新账单并重新核对。';
     case 'api_key_revoked':
-      return '这枚业务 Key 已撤销。请刷新用量以查看最新状态。';
+      return '这枚业务 Key 已删除。请刷新用量以查看最新状态。';
     case 'api_key_expired':
       return '这枚业务 Key 已过期。请刷新用量以查看最新状态。';
     case 'invalid_effective_at':

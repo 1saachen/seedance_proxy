@@ -15,7 +15,7 @@ const modelTypes = { text: '文本', image: '图片' };
 function displayError(error) {
   const spendMessage = projectSpendErrorMessage(error.code);
   if (spendMessage) return spendMessage;
-  if (error.status === 401 || error.status === 403) return '业务 Key 无效、已撤销或已过期。请连接本项目的有效 Key。';
+  if (error.status === 401 || error.status === 403) return '无法使用这个 API Key。请在「API 接入」确认 Key 仍然有效。';
   if (error.status === 409) return '图片请求尚待确认。请稍后用相同参数重试。';
   if (error.code === 'key_concurrency_exceeded') return '当前业务 Key 已达到共享并发上限，请等已有生成结束后重试。';
   if (error.status === 503) return '当前模型暂时不可用。';

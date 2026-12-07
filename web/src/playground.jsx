@@ -164,7 +164,7 @@ function VideoKey({ active, csrfToken, onExpired, videoKey, expiresAt, onKeyChan
     } catch (caught) {
       if (controller.signal.aborted) return;
       if (caught.status === 401) onExpired(true);
-      else if (caught.status === 403 && verifying) setError('请检查 Key 是否属于当前项目，且未过期或撤销。');
+      else if (caught.status === 403 && verifying) setError('请在「API 接入」确认使用的是本项目仍然有效的 Key。');
       else setError(requestErrorMessage(caught));
     } finally {
       if (operation.current === controller) {

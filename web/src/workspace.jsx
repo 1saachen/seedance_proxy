@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { activeKeyList } from './active-keys.js';
 import { customerApi, requestErrorMessage } from './api.js';
 import { BillingPricing, BillingUsage, billingModelKinds } from './billing-lines.jsx';
 import { KeyReveal } from './key-reveal.jsx';
@@ -19,7 +20,7 @@ const navigation = [
       { id: 'overview', label: '项目概览', mark: '◫' },
       { id: 'models', label: '模型体验', mark: '◇', description: '选择豆包 Seed、GLM-5.4 或 Seedream，调试提示词和请求参数。' },
       { id: 'prices', label: '模型清单', mark: '≡' },
-      { id: 'api', label: 'API 接入', mark: '⌘', description: '管理项目密钥，连接你的应用。' },
+      { id: 'api', label: 'API 接入', mark: '⌘' },
     ],
   },
   {
@@ -85,7 +86,25 @@ function useRemote(load, onExpired, enabled = true) {
     return () => controller.abort();
   }, [load, onExpired, revision, enabled]);
   const result = snapshot?.load === load && snapshot.revision === revision ? snapshot : {};
-  return { ...result, refresh: () => setRevision((value) => value + 1) };
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  return { ...result, refresh };
+}
+
+function useActiveKeys(load, onExpired, enabled) {
+  const state = useRemote(load, onExpired, enabled);
+  const [, recheck] = useReducer((value) => value + 1, 0);
+  const { keys, nextExpiry } = activeKeyList(state.data?.keys);
+  useEffect(() => {
+    if (nextExpiry === null) return;
+    const timer = window.setTimeout(recheck, Math.max(0, nextExpiry - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
+  useEffect(() => {
+    if (!enabled) return;
+    window.addEventListener('focus', state.refresh);
+    return () => window.removeEventListener('focus', state.refresh);
+  }, [enabled, state.refresh]);
+  return { ...state, data: state.data && { keys } };
 }
 
 function LoadState({ state, children }) {
@@ -132,7 +151,7 @@ function UsageSummary({ summary }) {
 }
 
 function Overview({ customer, keys, month, onExpired }) {
-  const activeKeys = keys.data?.keys.filter((key) => key.status === 'active').length;
+  const activeKeys = keys.data?.keys.length;
   const load = useCallback((signal) => customerApi.usage(month, signal, { includeTrend: true, pageSize: 1 }), [month]);
   const usage = useRemote(load, onExpired);
   return (
@@ -188,7 +207,7 @@ function Overview({ customer, keys, month, onExpired }) {
   );
 }
 
-function RevokeDialog({ target, busy, error, onClose, onConfirm }) {
+function DeleteKeyDialog({ target, busy, error, onClose, onConfirm }) {
   const dialog = useRef(null);
   useEffect(() => {
     dialog.current.showModal();
@@ -196,15 +215,15 @@ function RevokeDialog({ target, busy, error, onClose, onConfirm }) {
   return (
     <dialog
       ref={dialog}
-      className="revoke-dialog"
-      aria-labelledby="revoke-title"
+      className="delete-key-dialog"
+      aria-labelledby="delete-key-title"
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
       }}
     >
-      <h3 id="revoke-title">撤销 API Key</h3>
-      <p>撤销「{target.name}」后，使用这枚 Key 的应用将无法继续调用接口。</p>
+      <h3 id="delete-key-title">删除 API Key</h3>
+      <p>删除「{target.name}」后，使用它的应用将无法继续调用 API。历史调用记录会保留。</p>
       {error && (
         <p className="message error" role="alert">
           {error}
@@ -215,7 +234,7 @@ function RevokeDialog({ target, busy, error, onClose, onConfirm }) {
           取消
         </button>
         <button className="button danger" onClick={onConfirm} disabled={busy}>
-          {busy ? '正在撤销…' : '撤销 Key'}
+          {busy ? '正在删除…' : '确认删除'}
         </button>
       </div>
     </dialog>
@@ -225,9 +244,15 @@ function RevokeDialog({ target, busy, error, onClose, onConfirm }) {
 function KeyPanel({ state, csrfToken, onExpired }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [secret, setSecret] = useState('');
+  const [created, setCreated] = useState(null);
   const [target, setTarget] = useState(null);
   const [notice, setNotice] = useState('');
+  const available = state.data?.keys;
+  useEffect(() => {
+    if (!available) return;
+    if (target && !available.some((key) => key.id === target.id)) setTarget(null);
+    if (created && !available.some((key) => key.id === created.key.id)) setCreated(null);
+  }, [available, target, created]);
 
   async function create(event) {
     event.preventDefault();
@@ -243,7 +268,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
     try {
       const result = await customerApi.createKey(name, csrfToken);
       form.reset();
-      setSecret(result.secret);
+      setCreated(result);
       state.refresh();
     } catch (problem) {
       if (problem.status === 401) onExpired(true);
@@ -253,14 +278,15 @@ function KeyPanel({ state, csrfToken, onExpired }) {
     }
   }
 
-  async function revoke() {
+  async function deleteKey() {
     setError('');
     setNotice('');
     setBusy(true);
     try {
-      await customerApi.revokeKey(target.id, csrfToken);
+      await customerApi.deleteKey(target.id, csrfToken);
+      if (created?.key.id === target.id) setCreated(null);
       setTarget(null);
-      setNotice('API Key 已撤销。');
+      setNotice('API Key 已删除。');
       state.refresh();
     } catch (problem) {
       if (problem.status === 401) onExpired(true);
@@ -275,7 +301,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
       <div className="panel-head">
         <div>
           <h2 id="keys-heading">API Key</h2>
-          <p>用业务 Key 发起模型请求，每枚 Key 归属当前项目。</p>
+          <p>创建一个 Key 并保存在应用的服务端。完整 Key 只在创建时显示一次。</p>
         </div>
       </div>
       <form className="key-form" onSubmit={create}>
@@ -284,12 +310,12 @@ function KeyPanel({ state, csrfToken, onExpired }) {
           <input
             id="key-name"
             name="name"
-            placeholder="例如：内容生成服务"
+            placeholder="例如，我的网站"
             maxLength={100}
             required
-            disabled={busy || Boolean(secret)}
+            disabled={busy || Boolean(created)}
           />
-          <button className="button primary" disabled={busy || Boolean(secret)}>
+          <button className="button primary" disabled={busy || Boolean(created)}>
             {busy && !target ? '正在创建…' : '创建 Key'}
           </button>
         </div>
@@ -304,11 +330,11 @@ function KeyPanel({ state, csrfToken, onExpired }) {
           {notice}
         </p>
       )}
-      {secret && <KeyReveal secret={secret} onClose={() => setSecret('')} />}
+      {created && <KeyReveal secret={created.secret} onClose={() => setCreated(null)} />}
       <LoadState state={state}>
         {({ keys }) =>
           keys.length === 0 ? (
-            <p className="empty">暂无 API Key。创建一枚 Key 后即可开始接入。</p>
+            <p className="empty">暂无可用的 API Key。</p>
           ) : (
             <div className="table-scroll key-table" tabIndex={0} role="region" aria-label="API Key 列表">
               <table>
@@ -316,7 +342,6 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                   <tr>
                     <th scope="col">名称</th>
                     <th scope="col">前缀</th>
-                    <th scope="col">状态</th>
                     <th scope="col">创建时间</th>
                     <th scope="col">到期时间</th>
                     <th scope="col">操作</th>
@@ -329,25 +354,20 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                       <td>
                         <code>{key.prefix}</code>
                       </td>
-                      <td>
-                        <Status value={key.status} />
-                      </td>
                       <td>{formatDate(key.createdAt)}</td>
-                      <td>{formatDate(key.expiresAt)}</td>
+                      <td>{key.expiresAt == null ? '长期有效' : formatDate(key.expiresAt)}</td>
                       <td>
-                        {key.status === 'active' && (
-                          <button
-                            className="text-danger"
-                            disabled={busy}
-                            aria-label={`撤销 ${key.name}`}
-                            onClick={() => {
-                              setError('');
-                              setTarget(key);
-                            }}
-                          >
-                            撤销
-                          </button>
-                        )}
+                        <button
+                          className="text-danger"
+                          disabled={busy}
+                          aria-label={`删除 ${key.name}`}
+                          onClick={() => {
+                            setError('');
+                            setTarget(key);
+                          }}
+                        >
+                          删除
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -358,7 +378,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
         }
       </LoadState>
       {target && (
-        <RevokeDialog
+        <DeleteKeyDialog
           target={target}
           error={error}
           busy={busy}
@@ -366,7 +386,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
             setError('');
             setTarget(null);
           }}
-          onConfirm={revoke}
+          onConfirm={deleteKey}
         />
       )}
     </section>
@@ -374,15 +394,17 @@ function KeyPanel({ state, csrfToken, onExpired }) {
 }
 
 function SetupGuide() {
-  const example = [
+  const listModels = [
     "BASE_URL='" + window.location.origin + "'",
     'curl "$BASE_URL/v1/models" -H "Authorization: Bearer $API_KEY"',
-    '',
+  ].join('\n');
+  const chat = [
     'curl "$BASE_URL/v1/chat/completions" \\',
     '  -H "Authorization: Bearer $API_KEY" \\',
     "  -H 'Content-Type: application/json' \\",
     "  -d '{\"model\":\"doubao-seed-2.1-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"写一句海滨旅行推荐\"}]}'",
-    '',
+  ].join('\n');
+  const image = [
     'curl "$BASE_URL/v1/images/generations" \\',
     '  -H "Authorization: Bearer $API_KEY" \\',
     "  -H 'Content-Type: application/json' \\",
@@ -392,20 +414,19 @@ function SetupGuide() {
   return (
     <section className="panel" aria-labelledby="integration-heading">
       <div className="panel-head">
-        <div>
-          <h2 id="integration-heading">模型 API 快速接入</h2>
-          <p>用 API 地址和项目业务 Key，从终端、API 客户端或应用发起请求。</p>
-        </div>
+        <h2 id="integration-heading">接入示例</h2>
         <a href="/docs/#quickstart">开发者文档</a>
       </div>
       <p className="guide-note">
-        发送请求时使用 <code>Authorization: Bearer &lt;API_KEY&gt;</code>。运行下列 Bash 命令前，
-        先在终端设置 <code>API_KEY</code> 和 <code>REQUEST_ID</code>。
+        在 Bash 终端将 <code>API_KEY</code> 设为刚创建的 Key，再运行下面的命令。返回模型列表就表示连接成功。
       </p>
-      <pre className="console-code" tabIndex={0}><code>{example}</code></pre>
+      <pre className="console-code" tabIndex={0}><code>{listModels}</code></pre>
+      <p className="guide-note">发送一条对话请求</p>
+      <pre className="console-code" tabIndex={0}><code>{chat}</code></pre>
       <p className="guide-note">
-        每次新建图片请求时设置不同的 <code>REQUEST_ID</code>，重试沿用原值和原请求体。
+        生成图片前，将 <code>REQUEST_ID</code> 设为本次请求的唯一编号。重试时沿用同一编号和请求内容。
       </p>
+      <pre className="console-code" tabIndex={0}><code>{image}</code></pre>
     </section>
   );
 }
@@ -791,7 +812,7 @@ export function Workspace({ session, onSessionEnded }) {
   const seedanceEnabled = session.capabilities?.seedance === true;
   const { section, day, showUsage } = route.section.seedanceOnly && !seedanceEnabled ? { section: sections[0], day: null } : route;
   const loadKeys = useCallback((signal) => customerApi.keys(signal), [section.id]);
-  const keys = useRemote(loadKeys, onSessionEnded, section.id !== 'prices');
+  const keys = useActiveKeys(loadKeys, onSessionEnded, section.id === 'api' || section.id === 'overview');
 
   useEffect(() => {
     const onHashChange = () => setRoute(readRoute());
