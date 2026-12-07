@@ -70,7 +70,7 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         sent = json.loads(request.content)
         calls.append(request.headers["x-client-request-id"])
         assert sent["model"] == general_models.TEXT_MODELS[TEXT_MODEL]
-        assert "user" not in sent and "safety_identifier" not in sent
+        assert "user" not in sent and sent["safety_identifier"] == owner_digest
         assert sent["messages"] == _chat()["messages"]
         assert sent["top_p"] == 0
         return httpx.Response(200, json={
@@ -83,6 +83,7 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
 
     with TestClient(_app(tmp_path / "models.sqlite", provider)) as client:
         headers, _ = _customer(client, "chat")
+        owner_digest = sha256(client.get("/api/customer/me").json()["customer"]["id"].encode()).hexdigest()
         assert client.post(CHAT_PATH, json=_chat()).status_code == 401
         oversized = client.post(CHAT_PATH, headers=headers, json=_chat(
             messages=[{"role": "user", "content": "p" * general_models.MAX_BODY_BYTES}],
@@ -124,12 +125,13 @@ def test_chat_uses_fixed_provider_path_and_counts_only_actual_tokens(tmp_path: P
         assert not any(secret in repr(record) for secret in (ARK_KEY, "local-only-prompt", "A reply"))
 
 
-def test_glm_sends_safety_identifier_for_chat_and_stream(tmp_path: Path):
+@pytest.mark.parametrize("model", general_models.TEXT_MODELS)
+def test_text_models_send_safety_identifier_for_chat_and_stream(tmp_path: Path, model):
     sent = []
 
     def provider(request):
         body = json.loads(request.content)
-        assert body["model"] == "glm-5-4-261123" and "user" not in body
+        assert body["model"] == general_models.TEXT_MODELS[model] and "user" not in body
         sent.append((body["safety_identifier"], body["stream"]))
         if body["stream"]:
             return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=(
@@ -144,7 +146,7 @@ def test_glm_sends_safety_identifier_for_chat_and_stream(tmp_path: Path):
         second = client.post("/api/customer/keys", headers={"X-CSRF-Token": session["csrfToken"]}, json={"name": "Second"})
         assert second.status_code == 201
         second_key = {"Authorization": "Bearer " + second.json()["secret"]}
-        chat = _chat(model="glm-5.4")
+        chat = _chat(model=model)
         for field in ("user", "safety_identifier"):
             assert client.post(CHAT_PATH, headers=first, json={**chat, field: "caller-supplied"}).status_code == 422
         assert client.post(CHAT_PATH, headers=first, json=chat).status_code == 200
@@ -216,6 +218,37 @@ def test_streaming_delivers_chunks_and_records_opt_in_and_hidden_usage(tmp_path:
                 SELECT provider_request_id, cached_prompt_tokens, settled_at FROM general_model_calls WHERE status = 'succeeded'
             """).fetchall()
         assert len(rows) == 2 and all(tuple(row)[:2] == ("internal", 0) and row["settled_at"] for row in rows)
+
+
+@pytest.mark.parametrize("model", general_models.IMAGE_MODELS)
+def test_images_send_owner_identifier_and_preserve_existing_idempotency_hash(tmp_path, model):
+    sent = []
+
+    def provider(request):
+        body = json.loads(request.content)
+        assert body["model"] == general_models.IMAGE_MODELS[model] and "user" not in body
+        sent.append(body["safety_identifier"])
+        return httpx.Response(200, json=_image_result(1))
+
+    body = {**IMAGE_REQUEST, "model": model}
+    with TestClient(_app(tmp_path / "images.sqlite", provider)) as client:
+        for name in ("first", "second"):
+            auth, _ = _customer(client, name)
+            headers = {**auth, "Idempotency-Key": "same-key"}
+            owner = client.get("/api/customer/me").json()["customer"]["id"]
+            assert client.post(IMAGE_PATH, headers=headers, json={**body, "safety_identifier": "forged"}).status_code == 422
+            created = client.post(IMAGE_PATH, headers=headers, json=body)
+            assert created.status_code == 200, created.text
+            assert client.post(IMAGE_PATH, headers=headers, json=body).json() == created.json()
+            assert sent[-1] == sha256(owner.encode()).hexdigest()
+            parameters = general_models.ImageRequest(**body).model_dump(exclude_none=True, exclude={"n"})
+            original_hash = sha256(json.dumps(parameters, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            with client.app.state.db.connect() as connection:
+                stored = connection.execute(
+                    "SELECT request_hash FROM general_model_calls WHERE id = ?", (created.json()["id"],),
+                ).fetchone()
+            assert stored["request_hash"] == original_hash
+        assert len(sent) == len(set(sent)) == 2
 
 
 def test_images_validate_reference_and_are_idempotent_within_key(tmp_path: Path):

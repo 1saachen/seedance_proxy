@@ -72,6 +72,7 @@ class RecordingStorage(LocalUploadStorage):
 class RecordingArkAssets:
     def __init__(self) -> None:
         self.groups: list[str] = []
+        self.group_identifiers: list[str] = []
         self.submissions: list[dict] = []
         self.failure: str | None = None
 
@@ -82,6 +83,7 @@ class RecordingArkAssets:
         if action == "CreateAssetGroup":
             group = f"group-official-{len(self.groups) + 1}"
             self.groups.append(group)
+            self.group_identifiers.append(body["safety_identifier"])
             return httpx.Response(200, json={"Result": {"Id": group}})
         if action == "CreateAsset":
             self.submissions.append(body)
@@ -547,9 +549,12 @@ def test_registering_local_upload_scopes_owner_and_serves_expiring_ark_source(tm
         alice = _register(client, "alice@example.com")
         auth, _ = _key(client, alice, "main")
         other_key, _ = _key(client, alice, "secondary")
-        bob_key, _ = _key(client, _register(client, "bob@example.com"), "main")
+        bob = _register(client, "bob@example.com")
+        bob_key, _ = _key(client, bob, "main")
         group = _group(client, auth)
         bob_group = _group(client, bob_key)
+        alice_digest, bob_digest = (hashlib.sha256(i["customer"]["id"].encode()).hexdigest() for i in (alice, bob))
+        assert alice_digest != bob_digest and provider.group_identifiers == [alice_digest, bob_digest]
         upload_id = _staged_id(client, auth, png)
         base = {"groupId": group, "name": "Portrait", "assetType": "Image"}
         registration = {**base, "uploadId": upload_id}
@@ -571,6 +576,7 @@ def test_registering_local_upload_scopes_owner_and_serves_expiring_ark_source(tm
         assert url == f"{PUBLIC_ORIGIN}{source}" and source.startswith("/api/asset/source/") and source.endswith(".png")
         assert submission == {
             "GroupId": provider.groups[0], "URL": url, "Name": "Portrait", "AssetType": "Image", "ProjectName": ARK_PROJECT,
+            "safety_identifier": alice_digest,
         }
         assert source not in created.text and "asset-official" not in created.text
         with client.app.state.db.connect() as connection:

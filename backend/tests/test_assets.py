@@ -63,7 +63,9 @@ def _project(client: TestClient, email: str) -> tuple[dict, str]:
 def _assert_provider_request(request: httpx.Request, action: str, body: dict) -> None:
     assert request.method == "POST" and request.url.host == ARK_ASSET_HOST and request.url.path == "/"
     assert request.url.query == f"Action={action}&Version=2024-01-01".encode()
-    assert json.loads(request.content) == {**body, "ProjectName": ARK_PROJECT}
+    parameters = json.loads(request.content)
+    assert re.fullmatch(r"[0-9a-f]{64}", parameters.pop("safety_identifier"))
+    assert parameters == {**body, "ProjectName": ARK_PROJECT}
     assert request.headers["content-type"] == "application/json"
     assert request.headers["x-content-sha256"] == hashlib.sha256(request.content).hexdigest()
     stamp = request.headers["x-date"]
@@ -235,11 +237,13 @@ def test_manage_owned_assets_and_groups_without_exposing_provider_ids(tmp_path: 
     def provider(request: httpx.Request) -> httpx.Response:
         action, body, result = next(responses)
         _assert_provider_request(request, action, body)
+        assert json.loads(request.content)["safety_identifier"] == owner_digest
         calls.append(action)
         return httpx.Response(200, json={"Result": result})
 
     with _client(tmp_path / "manage.sqlite", provider) as client:
         alice, project = _project(client, "alice@example.com")
+        owner_digest = hashlib.sha256(client.get("/api/customer/me").json()["customer"]["id"].encode()).hexdigest()
         bob, _ = _project(client, "bob@example.com")
         group = client.post(ASSET_GROUP_CREATE, headers=alice, json={"name": "Cast", "description": "Before"}).json()["group"]
         group_ids = {"groupId": group["id"]}
@@ -350,6 +354,7 @@ def test_liveness_maps_only_a_provider_verified_session_to_the_creating_project_
     calls = []
 
     def provider(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["safety_identifier"] == owner_digest
         action = request.url.params["Action"]
         calls.append(action)
         if action == "CreateVisualValidateSession":
@@ -366,7 +371,9 @@ def test_liveness_maps_only_a_provider_verified_session_to_the_creating_project_
 
     with _client(tmp_path / "liveness.sqlite", provider) as client:
         alice, project_id = _project(client, "alice@example.com")
-        csrf = client.get("/api/customer/me").json()["csrfToken"]
+        session = client.get("/api/customer/me").json()
+        owner_digest = hashlib.sha256(session["customer"]["id"].encode()).hexdigest()
+        csrf = session["csrfToken"]
         key = client.post("/api/customer/keys", headers={"X-CSRF-Token": csrf}, json={"name": "sibling"})
         sibling = {"Authorization": f"Bearer {key.json()['secret']}"}
         bob, _ = _project(client, "bob@example.com")

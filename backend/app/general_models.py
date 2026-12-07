@@ -431,13 +431,15 @@ def _invalid_provider_response() -> HTTPException:
 
 
 async def _upstream(
-    request: Request, path: str, payload: dict, headers: dict[str, str], request_id: str, deadline: float,
+    request: Request, principal: BusinessPrincipal, path: str, payload: dict, headers: dict[str, str],
+    request_id: str, deadline: float,
 ) -> httpx.Response:
     client = request.app.state.ark
     try:
         async with asyncio.timeout_at(deadline):
             outbound = client.build_request(
-                "POST", path, json=payload, headers={**headers, "X-Client-Request-Id": request_id},
+                "POST", path, json={**payload, "safety_identifier": principal.ark_user_identifier()},
+                headers={**headers, "X-Client-Request-Id": request_id},
                 timeout=UPSTREAM_TIMEOUT,
             )
             response = await client.send(outbound, stream=True)
@@ -542,14 +544,15 @@ async def _cancel_on_disconnect(receive: Receive, pending: CancelScope) -> None:
 
 
 async def _open_chat_stream(
-    request: Request, parameters: dict, headers: dict[str, str], request_id: str, deadline: float,
+    request: Request, principal: BusinessPrincipal, parameters: dict, headers: dict[str, str],
+    request_id: str, deadline: float,
 ) -> httpx.Response | None:
     upstream = None
     error = None
     async with create_task_group() as group:
         group.start_soon(_cancel_on_disconnect, request.receive, group.cancel_scope)
         try:
-            upstream = await _upstream(request, CHAT_PATH, parameters, headers, request_id, deadline)
+            upstream = await _upstream(request, principal, CHAT_PATH, parameters, headers, request_id, deadline)
         except HTTPException as exc:
             error = exc
         finally:
@@ -653,14 +656,12 @@ class _TrackedChatResponse(StreamingResponse):
 
 @router.post("/v1/chat/completions", tags=["Text models"], responses=LIMIT_RESPONSES)
 async def chat_completions(payload: ChatRequest, request: Request, principal: Principal):
-    """For GLM-5.4 the relay adds a server-generated safety_identifier to the upstream request body."""
+    """The relay adds a server-generated safety_identifier to every upstream chat request, including streams."""
     model = payload.model
     upstream_model = TEXT_MODELS[model]
     headers = _provider_headers(request, stream=payload.stream)
     parameters = payload.model_dump(exclude_none=True, exclude={"n", "stream_options"})
     parameters["model"] = upstream_model
-    if model == "glm-5.4":
-        parameters["safety_identifier"] = principal.ark_user_identifier()
     if payload.stream:
         # Meter usage on the server even when the caller does not request an SSE usage frame.
         parameters["stream_options"] = {"include_usage": True}
@@ -676,7 +677,7 @@ async def chat_completions(payload: ChatRequest, request: Request, principal: Pr
     envelope = _result_envelope(model, request_id, created, stream=payload.stream)
     async with _release_on_error(database, request_id):
         if payload.stream:
-            upstream = await _open_chat_stream(request, parameters, headers, request_id, deadline)
+            upstream = await _open_chat_stream(request, principal, parameters, headers, request_id, deadline)
             if upstream is None:
                 await _release_abandoned(database, request_id)
                 return Response(status_code=499, headers=PRIVATE_HEADERS)
@@ -687,7 +688,7 @@ async def chat_completions(payload: ChatRequest, request: Request, principal: Pr
                 raise error
             send_usage = payload.stream_options is not None and payload.stream_options.include_usage
             return _TrackedChatResponse(upstream, database, envelope, send_usage, deadline)
-        upstream = await _upstream(request, CHAT_PATH, parameters, headers, request_id, deadline)
+        upstream = await _upstream(request, principal, CHAT_PATH, parameters, headers, request_id, deadline)
         try:
             raw = await _read_json(upstream, MAX_CHAT_RESPONSE_BYTES, deadline)
             body, reported = _chat_response(raw, envelope, stream=False)
@@ -729,6 +730,7 @@ def _image_response(raw: dict, model: str, request_id: str, created: int) -> tup
 async def generate_image(
     payload: ImageRequest, request: Request, principal: Principal, idempotency_key: IdempotencyHeader = None,
 ):
+    """The relay adds a server-generated safety_identifier to the upstream image request."""
     if idempotency_key is not None and not re.fullmatch(r"[\x21-\x7e]{1,128}", idempotency_key):
         raise _error(422, "idempotency_key_invalid", "Idempotency-Key must contain 1 to 128 visible ASCII characters")
     parameters = payload.model_dump(exclude_none=True, exclude={"n"})
@@ -748,7 +750,7 @@ async def generate_image(
         return _replay_image(existing, fingerprint)
     parameters["model"] = upstream_model
     async with _release_on_error(database, request_id):
-        upstream = await _upstream(request, IMAGE_PATH, parameters, headers, request_id, deadline)
+        upstream = await _upstream(request, principal, IMAGE_PATH, parameters, headers, request_id, deadline)
         try:
             raw = await _read_json(upstream, MAX_IMAGE_RESPONSE_BYTES, deadline)
             body, reported = _image_response(raw, model, request_id, created)

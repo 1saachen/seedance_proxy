@@ -489,6 +489,7 @@ else:
           <p class="docs-route"><strong>GET</strong><code>/api/v3/contents/generations/tasks/{id}</code></p>
           <p>使用创建时的有效业务 Key 和本站返回的 <code>vid_…</code>。需要长期查询任务时，请使用长期业务 Key 创建任务。排队或运行中的任务会查询最新状态。终态任务返回已记录的结果。</p>
           <p>结果可包含实际的 <code>resolution</code>、<code>duration</code>、<code>ratio</code>、<code>output_format</code> 与 <code>framespersecond</code>，以方舟实际返回为准。<code>created_at</code> 和 <code>updated_at</code> 为 Unix 秒。<code>draft</code> 标识样片，<code>draft_task_id</code> 指向本站样片任务。<code>safety_identifier</code> 是提交方舟时使用的摘要，由 64 个十六进制字符组成。部分历史任务会省略这个字段。</p>
+          <p>中转站向方舟查单、后台轮询或取消任务时，会在查询参数中沿用创建时的 <code>safety_identifier</code>。旧任务未保存摘要时使用所属账号的摘要，缺少账号时使用项目摘要。素材和真人授权管理请求也会在签名前将所属账号或项目的摘要写入 JSON 顶层。</p>
           <figure class="docs-example">
             <figcaption>任务成功响应示例 · JSON</figcaption>
             <pre tabindex="0"><code>{

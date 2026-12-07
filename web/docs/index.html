@@ -105,7 +105,7 @@ curl -fsS "$BASE_URL/v1/models" \
           <p>从 <code>choices[0].message.content</code> 读取回复。<code>usage</code> 在上游返回时提供输入、输出与总 Token 数。</p>
           <p>可选参数包括 <code>temperature</code>、<code>top_p</code>、<code>thinking</code>，以及 <code>max_tokens</code> 或 <code>max_completion_tokens</code>。最多发送 100 条消息，单条最多 32,768 个字符，请求 JSON 不超过 1 MiB。</p>
           <p>使用 GLM-5.4 时，将示例中的 <code>model</code> 改为 <code>glm-5.4</code>。该模型始终开启深度思考，可省略 <code>thinking</code>。显式传入 <code>thinking.type</code> 为 <code>disabled</code> 会返回 <code>422</code>。设置 <code>max_completion_tokens</code> 可限制思考和回答的总长度。</p>
-          <p>GLM-5.4 的普通和流式对话均由平台自动向方舟发送顶层 <code>safety_identifier</code> 字段。它是业务 Key 所属客户账号 ID 的 SHA-256 摘要，同一账号更换 Key 后保持一致。历史项目缺少关联账号时使用项目 ID 的摘要。方舟是否采纳此字段仍待验证。</p>
+          <p>豆包 Seed 和 GLM-5.4 的普通与流式对话均由平台向方舟发送顶层 <code>safety_identifier</code>。客户无需填写。它是业务 Key 所属客户账号 ID 的 SHA-256 摘要，同一账号更换 Key 后保持一致。历史项目缺少关联账号时使用项目 ID 的摘要。方舟对话接口是否读取此字段仍待确认。</p>
           <p>设置 <code>stream: true</code> 可用 Server-Sent Events 逐段读取 <code>choices[].delta.content</code>。设置 <code>stream_options.include_usage: true</code> 可请求流末尾的计量信息。</p>
         </section>
 
@@ -113,6 +113,7 @@ curl -fsS "$BASE_URL/v1/models" \
           <h2 id="images-title">图片生成</h2>
           <p class="docs-route"><strong>POST</strong><code>/v1/images/generations</code></p>
           <p>必填 <code>model</code> 和 <code>prompt</code>。提示词最多 8,000 个字符。参考图通过 <code>image</code> 传入，可用一个公网 HTTPS 地址或最多 10 个地址组成的数组。</p>
+          <p>所有 Seedream 生图请求都由平台自动向方舟发送同一规则生成的 <code>safety_identifier</code>。重试时可继续使用原来的幂等键。</p>
           <figure class="docs-example">
             <figcaption>根据文字生成图片 · Bash</figcaption>
             <pre tabindex="0"><code>REQUEST_ID="image-$(date +%s)-$$"

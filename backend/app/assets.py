@@ -226,7 +226,8 @@ def _signed_headers(access_key: str, secret_key: str, query: str, body: bytes) -
 
 
 async def _provider_request(
-    request: Request, action: Action, upstream_project: str, payload: dict, *, deletion_retry: bool = False,
+    request: Request, principal: BusinessPrincipal, action: Action, upstream_project: str, payload: dict,
+    *, deletion_retry: bool = False,
 ) -> dict:
     settings = request.app.state.settings
     access_key = settings.ark_asset_access_key.get_secret_value().strip() if settings.ark_asset_access_key else ""
@@ -234,7 +235,8 @@ async def _provider_request(
     if not access_key or not secret_key or not upstream_project:
         raise _error(503, "asset_provider_unavailable", "方舟素材服务尚未配置")
     query = f"Action={action}&Version={ARK_ASSET_VERSION}"
-    body = json.dumps({**payload, "ProjectName": upstream_project}, ensure_ascii=False, separators=(",", ":")).encode()
+    parameters = {**payload, "ProjectName": upstream_project, "safety_identifier": principal.ark_user_identifier()}
+    body = json.dumps(parameters, ensure_ascii=False, separators=(",", ":")).encode()
     headers = _signed_headers(access_key, secret_key, query, body)
     try:
         response = await request.app.state.ark_assets.post(f"/?{query}", content=body, headers=headers)
@@ -393,7 +395,7 @@ def _public_asset(asset: sqlite3.Row | dict) -> dict:
 @router.post("/asset-group/create", status_code=201)
 async def create_group(payload: GroupCreate, request: Request, principal: Principal) -> dict:
     upstream_project = _current_project(request)
-    result = await _provider_request(request, "CreateAssetGroup", upstream_project, {
+    result = await _provider_request(request, principal, "CreateAssetGroup", upstream_project, {
         "Name": payload.name, "Description": payload.description, "GroupType": "AIGC",
     })
     group = {
@@ -453,7 +455,7 @@ async def get_group(
     async with _owned_group_operation(request, principal.project_id, group_id) as group:
         upstream_project = _current_project(request)
         _validate_project_mapping(group["upstream_project"], upstream_project)
-        result = await _provider_request(request, "GetAssetGroup", upstream_project, {"Id": group["upstream_id"]})
+        result = await _provider_request(request, principal, "GetAssetGroup", upstream_project, {"Id": group["upstream_id"]})
         if result.get("Id") != group["upstream_id"] or result.get("ProjectName") != upstream_project or (
             result.get("GroupType") != group["group_type"]
         ):
@@ -479,7 +481,7 @@ async def update_group(payload: GroupUpdate, request: Request, principal: Princi
         upstream_project = _current_project(request)
         _validate_project_mapping(group["upstream_project"], upstream_project)
         changes = payload.model_dump(exclude={"groupId"}, exclude_none=True)
-        result = await _provider_request(request, "UpdateAssetGroup", upstream_project, {
+        result = await _provider_request(request, principal, "UpdateAssetGroup", upstream_project, {
             "Id": group["upstream_id"], **{name.capitalize(): value for name, value in changes.items()},
         })
         if result.get("Id") != group["upstream_id"]:
@@ -494,7 +496,7 @@ async def update_group(payload: GroupUpdate, request: Request, principal: Princi
 
 
 async def _delete_owned_resource(
-    request: Request, action: Literal["DeleteAssetGroup", "DeleteAsset"],
+    request: Request, principal: BusinessPrincipal, action: Literal["DeleteAssetGroup", "DeleteAsset"],
     local_id: str, upstream_id: str, upstream_project: str,
 ) -> Response:
     table, column = ("asset_group_deletions", "group_id") if action == "DeleteAssetGroup" else ("asset_deletions", "asset_id")
@@ -505,7 +507,9 @@ async def _delete_owned_resource(
             (local_id,),
         ).rowcount
     try:
-        await _provider_request(request, action, upstream_project, {"Id": upstream_id}, deletion_retry=not claimed)
+        await _provider_request(
+            request, principal, action, upstream_project, {"Id": upstream_id}, deletion_retry=not claimed,
+        )
     except HTTPException as error:
         if claimed and error.detail["code"] in {"asset_provider_unavailable", "asset_provider_rejected"}:
             with database.connect() as connection:
@@ -524,7 +528,9 @@ async def delete_group(payload: GroupDelete, request: Request, principal: Princi
             return Response(status_code=204)
         upstream_project = _current_project(request)
         _validate_project_mapping(group["upstream_project"], upstream_project)
-        return await _delete_owned_resource(request, "DeleteAssetGroup", group["id"], group["upstream_id"], upstream_project)
+        return await _delete_owned_resource(
+            request, principal, "DeleteAssetGroup", group["id"], group["upstream_id"], upstream_project,
+        )
 
 
 @router.post("/asset/create", status_code=201, responses={200: {"description": "Previously registered upload"}})
@@ -554,7 +560,7 @@ async def _create_asset(
         raise _error(422, "upload_source_requires_id", "本服务暂存文件须通过 uploadId 登记")
 
     try:
-        result = await _provider_request(request, "CreateAsset", upstream_project, {
+        result = await _provider_request(request, principal, "CreateAsset", upstream_project, {
             "GroupId": group["upstream_id"], "URL": source_url, "Name": payload.name, "AssetType": payload.assetType,
         })
     except HTTPException as error:
@@ -589,7 +595,7 @@ async def update_asset(payload: AssetUpdate, request: Request, principal: Princi
     async with _owned_asset_operation(request, principal.project_id, payload.assetId) as asset:
         upstream_project = _current_project(request)
         _validate_project_mapping(asset["upstream_project"], upstream_project)
-        result = await _provider_request(request, "UpdateAsset", upstream_project, {
+        result = await _provider_request(request, principal, "UpdateAsset", upstream_project, {
             "Id": asset["upstream_id"], "Name": payload.name,
         })
         if result.get("Id") != asset["upstream_id"]:
@@ -612,7 +618,9 @@ async def delete_asset(payload: AssetDelete, request: Request, principal: Princi
             raise _error(409, "asset_deletion_pending", "素材组的删除结果尚未确认")
         upstream_project = _current_project(request)
         _validate_project_mapping(asset["upstream_project"], upstream_project)
-        return await _delete_owned_resource(request, "DeleteAsset", asset["id"], asset["upstream_id"], upstream_project)
+        return await _delete_owned_resource(
+            request, principal, "DeleteAsset", asset["id"], asset["upstream_id"], upstream_project,
+        )
 
 
 @router.get("/asset/list")
@@ -673,7 +681,7 @@ async def get_asset(
         return {"asset": _public_asset(asset)}
     upstream_project = _current_project(request)
     _validate_project_mapping(asset["upstream_project"], upstream_project)
-    result = await _provider_request(request, "GetAsset", upstream_project, {"Id": asset["upstream_id"]})
+    result = await _provider_request(request, principal, "GetAsset", upstream_project, {"Id": asset["upstream_id"]})
     expected = {
         "Id": asset["upstream_id"], "GroupId": asset["upstream_group_id"], "AssetType": asset["asset_type"],
         "ProjectName": upstream_project,

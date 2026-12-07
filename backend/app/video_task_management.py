@@ -145,9 +145,12 @@ async def _cancel_queued_task(request: Request, principal: BusinessPrincipal, ta
         raise model_api._error(502, "video_cancellation_unknown", "Cancellation could not be confirmed")
     # Persist before sending, so a process exit cannot cause a second state-dependent DELETE.
     with request.app.state.db.connect() as connection:
+        params = model_api._task_safety_params(connection, row)
         connection.execute("UPDATE video_task_cancellations SET attempted = 1 WHERE task_id = ?", (task_id,))
     try:
-        response = await request.app.state.ark.delete(f"{model_api.TASKS_PATH}/{row['upstream_id']}", headers=headers)
+        response = await request.app.state.ark.delete(
+            f"{model_api.TASKS_PATH}/{row['upstream_id']}", headers=headers, params=params,
+        )
     except httpx.RequestError:
         # The next refresh may confirm a cancellation after a lost DELETE response.
         response = None

@@ -655,11 +655,24 @@ def _record_charge(database: Database, settled: sqlite3.Row) -> None:
         billing.record_task(connection, settled)
 
 
+def _task_safety_params(connection: sqlite3.Connection, row: sqlite3.Row) -> dict[str, str]:
+    identifier = row["safety_identifier_hash"]
+    if not identifier:
+        # Tasks predating automatic identifiers can outlive their creating key.
+        customer = connection.execute(
+            "SELECT id FROM customer_accounts WHERE project_id = ?", (row["project_id"],),
+        ).fetchone()
+        owner = BusinessPrincipal(row["project_id"], row["key_id"], customer["id"] if customer else None)
+        identifier = owner.ark_user_identifier()
+    return {"safety_identifier": identifier}
+
+
 async def _refresh_task(app: FastAPI, row: sqlite3.Row, headers: dict[str, str]) -> None:
     with app.state.db.connect() as connection:
         connection.execute("UPDATE video_tasks SET last_polled_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],))
+        params = _task_safety_params(connection, row)
     try:
-        response = await app.state.ark.get(f"{TASKS_PATH}/{row['upstream_id']}", headers=headers)
+        response = await app.state.ark.get(f"{TASKS_PATH}/{row['upstream_id']}", headers=headers, params=params)
     except httpx.RequestError:
         raise _error(502, "video_status_unavailable", "Seedance task status is temporarily unavailable") from None
     if response.status_code == 404:

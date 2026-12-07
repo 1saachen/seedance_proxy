@@ -128,7 +128,9 @@ pnpm dev
 
 接入 GLM-5.4 时，在 `SEEDANCE_ARK_API_KEY` 所属方舟账号开通 `glm-5-4-261123`。客户请求沿用本站业务 Key，例如 `{"model":"glm-5.4","messages":[{"role":"user","content":"解释二分查找"}]}`。GLM-5.4 始终开启深度思考，可省略 `thinking`，也可传 `{"type":"enabled"}`。`max_completion_tokens` 限制思考和回答的总 Token 数。[方舟模型列表](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-list) · [深度思考](https://ark.volcengine.com/region:cn-beijing/docs/deep-thinking)
 
-GLM-5.4 的普通和流式对话都由中转站自动在发给方舟的 JSON 顶层填写 `safety_identifier`。取值为业务 Key 所属客户账号 ID 的 SHA-256 摘要，同一账号更换 Key 后保持一致。历史项目缺少关联账号时，使用项目 ID 的摘要。方舟公开的 Chat API 参考尚未列出此字段，上游是否采纳仍待验证。[方舟对话 API](https://docs.volcengine.com/docs/ark/chat-api?lang=zh)
+平台发往火山的每个请求都携带 `safety_identifier`。豆包 Seed 和 GLM-5.4 的普通与流式对话、Seedream 生图、Seedance 视频创建，以及素材和真人授权管理，都将它放在 JSON 顶层。素材及真人授权请求在加入该字段后签名。它默认为业务 Key 所属客户账号 ID 的 SHA-256 摘要，同一账号更换 Key 后保持一致。历史项目缺少关联账号时使用项目 ID 的摘要。对话、生图和素材调用方无需填写此字段。
+
+方舟的[生图 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh)和[创建视频任务 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)列出了该参数。其余接口是否读取该标识仍待上游确认，其中包括[对话 API](https://docs.volcengine.com/docs/ark/chat-api?lang=zh)。
 
 两类请求 JSON 上限为 1 MiB。分配足够的客户端和网关超时时间，供方舟生成图片或继续文本流式响应。启用计费的项目按调用创建时生效的平台价和项目折扣计价，文本按实际 Token、图片按参考图及实际生成图片计入月账单。缺少适用价目或必要用量时显示「待计价」。新增别名依赖方舟账号开通对应模型。
 
@@ -158,7 +160,7 @@ RPM 按滑动 60 秒窗口统计。模型列表、生成、查询和素材等业
 
 提交后使用同一业务 Key 查询本站任务 ID。提交时建议提供 `Idempotency-Key`，使用同一个键重试同一请求体。方舟结果 URL 有效期为 24 小时。每日提交次数由项目共享，默认每个项目 5 次。配置官方 Ark Key 后，应用可后台补查正在排队或运行且已知上游 ID 的任务。列表读取本站已记录的状态。删除历史记录后，原用量和账单数据仍可核对。
 
-中转站提交新视频任务时自动向方舟发送 `safety_identifier`。请求省略该字段时，使用业务 Key 所属客户账号 ID 的 SHA-256 十六进制摘要。同一账号下的多个 Key 使用相同的默认标识。需要区分自有应用的终端用户时，调用方可传入稳定标识，中转站按项目生成摘要。新任务的查询、列表和已配置的状态回调会返回实际发送的摘要。 [方舟创建视频任务参数](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
+提交视频任务时，调用方可传入稳定的 `safety_identifier` 来区分自有应用的终端用户。中转站按项目生成摘要后发给方舟。省略时使用上述账号摘要。向火山查单、后台轮询及取消任务时，平台通过同名查询参数沿用创建时保存的摘要。对于未保存摘要的旧任务，从所属项目推导默认摘要。新任务的查询、列表和已配置的状态回调会返回创建时使用的摘要。
 
 提交中、排队和运行的视频任务占用共享并发。提交结果未知且无法查询的任务最多保留约 72 小时的占用。项目每日提交上限同时生效。
 

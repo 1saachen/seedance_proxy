@@ -112,6 +112,53 @@ def test_task_list_filters_isolate_keys_and_use_the_local_snapshot(tmp_path):
         assert provider.calls == upstream_calls
 
 
+def test_video_safety_identifier_follows_each_task_through_poll_and_cancel(tmp_path):
+    provider = ArkTasks()
+    submitted, lookups = [], []
+
+    def observe(request):
+        if request.method == "POST":
+            submitted.append(json.loads(request.content)["safety_identifier"])
+        else:
+            assert request.content == b""
+            lookups.append((request.method, request.url.path.rsplit("/", 1)[1], dict(request.url.params)))
+        return provider(request)
+
+    with _test_client(tmp_path, observe) as client:
+        first = _new_key(client, _account(client, "first@example.com"))
+        project = client.get("/api/customer/me").json()["customer"]["projectId"]
+        explicit = hashlib.sha256((project + "\0end-user").encode()).hexdigest()
+        task = _submit(client, first, safety_identifier="end-user")
+        second = _new_key(client, _account(client, "second@example.com"))
+        owner = client.get("/api/customer/me").json()["customer"]
+        default = hashlib.sha256(owner["id"].encode()).hexdigest()
+        legacy = _submit(client, second)
+        assert submitted == [explicit, default]
+        with client.app.state.db.connect() as connection:
+            connection.execute("UPDATE video_tasks SET safety_identifier_hash = NULL WHERE id = ?", (legacy,))
+            connection.execute("UPDATE business_keys SET revoked_at = CURRENT_TIMESTAMP WHERE project_id = ?", (owner["projectId"],))
+
+        url = f"{TASKS_PATH}/{task}"
+        assert client.get(url, headers=first).status_code == 200
+        assert client.portal.call(poll_unfinished, client.app) == 2
+        assert client.delete(url, headers=first).status_code == 200
+        assert lookups.count(("DELETE", "provider-task-1", {"safety_identifier": explicit})) == 1
+        assert lookups.count(("GET", "provider-task-1", {"safety_identifier": explicit})) >= 3
+        assert ("GET", "provider-task-2", {"safety_identifier": default}) in lookups
+        assert all(params == {"safety_identifier": explicit if upstream == "provider-task-1" else default}
+                   for _, upstream, params in lookups)
+
+        # Historical projects without a customer account still have a stable fallback.
+        orphan = "legacy-project-without-customer"
+        with client.app.state.db.connect() as connection:
+            connection.execute("INSERT INTO projects (id, created_at) VALUES (?, CURRENT_TIMESTAMP)", (orphan,))
+            connection.execute("UPDATE business_keys SET project_id = ? WHERE project_id = ?", (orphan, owner["projectId"]))
+            connection.execute("UPDATE video_tasks SET project_id = ? WHERE id = ?", (orphan, legacy))
+            assert connection.execute("SELECT safety_identifier_hash FROM video_tasks WHERE id = ?", (legacy,)).fetchone()[0] is None
+        assert client.portal.call(poll_unfinished, client.app) == 1
+        assert lookups[-1] == ("GET", "provider-task-2", {"safety_identifier": hashlib.sha256(orphan.encode()).hexdigest()})
+
+
 def test_cancel_confirms_upstream_and_deleting_preserves_successful_usage(tmp_path):
     provider = ArkTasks()
     with _test_client(tmp_path, provider) as client:

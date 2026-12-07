@@ -72,7 +72,9 @@ def _authorization_url(result: dict, callback_url: str) -> str:
 async def start_authorization(payload: StartAuthorization, request: Request, principal: assets.Principal) -> dict:
     expires_at = int(time.time()) + SESSION_TTL_SECONDS
     upstream_project = assets._current_project(request)
-    result = await assets._provider_request(request, "CreateVisualValidateSession", upstream_project, {"CallbackURL": payload.callbackUrl})
+    result = await assets._provider_request(
+        request, principal, "CreateVisualValidateSession", upstream_project, {"CallbackURL": payload.callbackUrl},
+    )
     link = _authorization_url(result, payload.callbackUrl)
     token = result.get("BytedToken")
     if not isinstance(token, str) or not re.fullmatch(TOKEN_PATTERN, token, re.ASCII):
@@ -110,7 +112,9 @@ async def complete_authorization(payload: CompleteAuthorization, request: Reques
         upstream_project = assets._current_project(request)
         assets._validate_project_mapping(row["upstream_project"], upstream_project)
         try:
-            result = await assets._provider_request(request, "GetVisualValidateResult", upstream_project, {"BytedToken": payload.bytedToken})
+            result = await assets._provider_request(
+                request, principal, "GetVisualValidateResult", upstream_project, {"BytedToken": payload.bytedToken},
+            )
         except HTTPException as error:
             if error.detail["code"] == "asset_provider_rejected":
                 raise assets._error(409, "asset_liveness_unconfirmed", "方舟尚未确认真人授权") from None
