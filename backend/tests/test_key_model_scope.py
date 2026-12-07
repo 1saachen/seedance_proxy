@@ -1,3 +1,4 @@
+from uuid import uuid4
 from datetime import UTC, datetime
 import json
 
@@ -42,7 +43,7 @@ def signup(client, label):
 
 
 def issue(client, csrf, **options):
-    res = client.post(KEYS, headers=csrf, json={"name": "Integration", **options})
+    res = client.post(KEYS, headers=csrf, json={"name": f"Integration {uuid4().hex[:8]}", **options})
     assert res.status_code == 201, res.text
     return {"Authorization": "Bearer " + res.json()["secret"]}, res.json()["key"]
 

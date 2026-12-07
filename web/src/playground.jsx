@@ -59,6 +59,7 @@ const failureMessages = {
 };
 
 function businessError(error) {
+  if (error.code === 'key_ip_forbidden') return '当前来源 IP 不在白名单内，可在「API 接入」的 Key 设置中检查。';
   if (error.code === 'key_model_forbidden') return '此 Key 未获准使用该视频模型，请在「API 接入」查看可用模型。';
   const spendMessage = projectSpendErrorMessage(error.code);
   if (spendMessage) return spendMessage;
@@ -165,6 +166,7 @@ function VideoKey({ active, csrfToken, onExpired, videoKey, expiresAt, onKeyChan
     } catch (caught) {
       if (controller.signal.aborted) return;
       if (caught.status === 401) onExpired(true);
+      else if (caught.code === 'key_ip_forbidden') setError(businessError(caught));
       else if (caught.status === 403 && verifying) setError('请在「API 接入」确认使用的是本项目仍然有效的 Key。');
       else setError(requestErrorMessage(caught));
     } finally {

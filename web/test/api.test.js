@@ -182,7 +182,7 @@ test('temporary API Key creation uses its dedicated endpoint and sends lifetime 
   assert.equal(options.method, 'POST');
   assert.equal(options.headers['X-CSRF-Token'], 'fixture-only');
   assert.equal(options.signal, controller.signal);
-  assert.deepEqual(JSON.parse(options.body), { name: '模型体验', expiresInSeconds: 3600 });
+  assert.deepEqual(JSON.parse(options.body), { name: '模型体验', expiresInSeconds: 3600, autoName: true });
 });
 
 test('the customer selects permitted models from the session catalog and submits expiry and scope with CSRF', async (t) => {
@@ -199,6 +199,18 @@ test('the customer selects permitted models from the session catalog and submits
   assert.deepEqual(JSON.parse(post.body), form);
   assert.equal(post.headers['X-CSRF-Token'], 'csrf-only');
   assert.equal(post.headers.Authorization, undefined);
+});
+
+test('key access settings use a session PATCH with CSRF and preserve the duplicate-name error', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => json({detail: {code: 'key_name_conflict'}}, 409));
+  await assert.rejects(customerApi.updateKey('id/escape', { name: 'other', ipAllowlist: [] }, 'csrf-only'),
+    (e) => e.status === 409 && e.code === 'key_name_conflict');
+  const [[path, options]] = fetch.mock.calls.map((c) => c.arguments);
+  assert.equal(path, '/api/customer/keys/id%2Fescape');
+  assert.equal(options.method, 'PATCH');
+  assert.equal(options.headers['X-CSRF-Token'], 'csrf-only');
+  assert.equal(options.headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(options.body), {name: 'other', ipAllowlist: []});
 });
 
 test('expired sessions preserve status and do not replay mutations', async (t) => {

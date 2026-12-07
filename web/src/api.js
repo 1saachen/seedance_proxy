@@ -23,7 +23,8 @@ async function request(path, { method = 'GET', body, csrfToken, bearerKey, signa
     signal,
   });
   if (!response.ok) {
-    const detail = path === '/keys' && method === 'POST' ? (await response.json().catch(() => null))?.detail : null;
+    const keyRequest = path === '/playground/key' || path === '/keys' || path.startsWith('/keys/');
+    const detail = keyRequest ? (await response.json().catch(() => null))?.detail : null;
     throw new ApiError(response.status, typeof detail?.code === 'string' ? detail.code : undefined);
   }
   if (response.status === 204) return null;
@@ -48,7 +49,9 @@ export const customerApi = {
   createKey: (options, csrfToken, signal) =>
     request('/keys', { method: 'POST', body: typeof options === 'string' ? { name: options } : options, csrfToken, signal }),
   createTemporaryKey: (name, expiresInSeconds, csrfToken, signal) =>
-    request('/keys/temporary', { method: 'POST', body: { name, expiresInSeconds }, csrfToken, signal }),
+    request('/keys/temporary', { method: 'POST', body: { name, expiresInSeconds, autoName: true }, csrfToken, signal }),
+  updateKey: (id, options, csrfToken, signal) =>
+    request(`/keys/${encodeURIComponent(id)}`, { method: 'PATCH', body: options, csrfToken, signal }),
   deleteKey: (id, csrfToken) => request(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken }),
   verifyPlaygroundKey: (key, signal) => request('/playground/key', { bearerKey: key, signal }),
   prices: (signal) => request('/prices', { signal }),

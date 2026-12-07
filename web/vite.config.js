@@ -3,7 +3,18 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const backendOrigin = process.env.SEEDANCE_BACKEND_ORIGIN || 'http://127.0.0.1:8000';
-const proxy = { '/api': backendOrigin, '/v1': backendOrigin, '/openapi.json': backendOrigin };
+const backendProxy = {
+  target: backendOrigin,
+  configure(proxyServer) {
+    proxyServer.on('proxyReq', (outgoing, incoming) => {
+      outgoing.removeHeader('forwarded');
+      outgoing.removeHeader('x-real-ip');
+      outgoing.removeHeader('x-forwarded-for');
+      if (incoming.socket.remoteAddress) outgoing.setHeader('x-forwarded-for', incoming.socket.remoteAddress);
+    });
+  },
+};
+const proxy = { '/api': backendProxy, '/v1': backendProxy, '/openapi.json': backendProxy };
 
 function searchMetadata() {
   const configuredOrigin = process.env.SEEDANCE_SITE_ORIGIN;

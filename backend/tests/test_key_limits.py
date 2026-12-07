@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
@@ -48,8 +49,8 @@ def _customer(client):
     return data["customer"]["projectId"], {"X-CSRF-Token": data["csrfToken"]}
 
 
-def _new_key(client, csrf, name="test key"):
-    response = client.post(KEYS, headers=csrf, json={"name": name})
+def _new_key(client, csrf, name=None):
+    response = client.post(KEYS, headers=csrf, json={"name": name or f"Limits {uuid4().hex[:8]}"})
     assert response.status_code == 201
     data = response.json()
     return data["key"]["id"], {"Authorization": f"Bearer {data['secret']}"}

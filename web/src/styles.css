@@ -1035,8 +1035,8 @@ input {
   border-top: 1px solid var(--line);
   border-radius: 0 0 0.65rem 0.65rem;
 }
-.workspace .key-table table { min-width: 45rem; }
-.key-table td:is(:nth-child(4), :nth-child(5)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workspace .key-table table { min-width: 51rem; }
+.key-table td:is(:nth-child(5), :nth-child(6)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .workspace tbody tr:hover { background: #f9fafe; }
 table {
   width: 100%;

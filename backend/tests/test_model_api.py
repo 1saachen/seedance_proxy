@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 from base64 import b64decode, b64encode
 from concurrent.futures import ThreadPoolExecutor
@@ -47,7 +48,7 @@ def _register(client, name="alice"):
 
 
 def _key(client, csrf):
-    response = client.post("/api/customer/keys", headers={"X-CSRF-Token": csrf}, json={"name": "video test"})
+    response = client.post("/api/customer/keys", headers={"X-CSRF-Token": csrf}, json={"name": f"Video {uuid4().hex[:8]}"})
     assert response.status_code == 201, response.text
     return {"Authorization": f"Bearer {response.json()['secret']}"}
 

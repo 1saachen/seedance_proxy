@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { keyCreateBody } from '../src/key-options.js';
+import { keyCreateBody, keyUpdateBody } from '../src/key-options.js';
 import { scheduleKeyExpiry } from '../src/active-keys.js';
 
 const form = { name: ' Worker ', lifetime: 'permanent', customExpiry: '', scope: 'all', selected: [] };
@@ -39,4 +39,17 @@ test('long expirations rearm past browser timer limits and can be cancelled', ()
   }
   assert.equal(timeout, end - time); time = end; callback(); assert.equal(done, 1);
   stop(); assert.equal(callback, null);
+});
+
+test('IP restrictions require a selection and editing only changes the chosen fields', () => {
+  const formWithIps = { ...form, limitIp: true, ipText: '192.0.2.5，2001:db8::/32\n192.0.2.5' };
+  const expected = ['192.0.2.5', '2001:db8::/32'];
+  assert.deepEqual(payload(formWithIps), { name: 'Worker', ipAllowlist: expected });
+  assert.throws(() => payload({ limitIp: true, ipText: ' , \n' }));
+  assert.throws(() => payload({ limitIp: true, ipText: Array.from({length: 257}, (_, i) => 'entry' + i).join('\n') }));
+  const key = { name: 'Worker', ipAllowlist: expected };
+  assert.deepEqual(keyUpdateBody(formWithIps, key), {});
+  assert.deepEqual(keyUpdateBody({ ...formWithIps, name: 'Staging' }, key), { name: 'Staging' });
+  assert.deepEqual(keyUpdateBody({ ...formWithIps, limitIp: false }, key), { ipAllowlist: [] });
+  assert.deepEqual(payload({ limitIp: false, ipText: 'previous value' }), { name: 'Worker' });
 });

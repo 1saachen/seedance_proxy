@@ -15,6 +15,7 @@ const modelTypes = { text: '文本', image: '图片' };
 function displayError(error) {
   const spendMessage = projectSpendErrorMessage(error.code);
   if (spendMessage) return spendMessage;
+  if (error.code === 'key_ip_forbidden') return '当前来源 IP 不在白名单内，可在「API 接入」的 Key 设置中检查。';
   if (error.code === 'key_model_forbidden') return '此 Key 未获准调用该模型，请在「API 接入」查看可用模型。';
   if (error.status === 401 || error.status === 403) return '无法使用这个 API Key。请在「API 接入」确认 Key 仍然有效。';
   if (error.status === 409) return '图片请求尚待确认。请稍后用相同参数重试。';

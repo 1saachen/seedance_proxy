@@ -1,3 +1,4 @@
+from uuid import uuid4
 import json
 
 import httpx
@@ -51,7 +52,7 @@ def register(client, name):
 
 
 def issue_key(client, write_headers):
-    response = client.post("/api/customer/keys", headers=write_headers, json={"name": "test video key"})
+    response = client.post("/api/customer/keys", headers=write_headers, json={"name": f"Video {uuid4().hex[:8]}"})
     assert response.status_code == 201
     return response.json()["key"]["id"], {"Authorization": f"Bearer {response.json()['secret']}"}
 

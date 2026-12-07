@@ -5,6 +5,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
@@ -14,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-from . import key_limits, model_access
+from . import key_limits, key_networks, model_access
 from .model_catalog import SEEDANCE_MODELS, project_models
 
 
@@ -70,9 +71,33 @@ class Credentials(BaseModel):
     password: SecretStr
 
 
-class KeyName(BaseModel):
+class KeyNetworkOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    ip_allowlist: list[Annotated[str, Field(max_length=80)]] = Field(
+        default_factory=list, alias="ipAllowlist", max_length=key_networks.MAX_ENTRIES,
+    )
+
+    @field_validator("ip_allowlist")
+    @classmethod
+    def valid_networks(cls, entries):
+        try:
+            return key_networks.canonical(entries)
+        except ValueError:
+            raise _error(422, "invalid_key_ip_allowlist", "请填写有效的 IPv4、IPv6 地址或 CIDR 网络地址") from None
+
+
+class KeyName(KeyNetworkOptions):
     name: str = Field(max_length=100)
+
+
+class KeyUpdate(KeyNetworkOptions):
+    name: str | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def has_changes(self):
+        if not self.model_fields_set or ("name" in self.model_fields_set and self.name is None):
+            raise ValueError("Specify a name or an IP allowlist")
+        return self
 
 
 class KeyCreate(KeyName):
@@ -99,6 +124,7 @@ class KeyCreate(KeyName):
 
 
 class TemporaryKeyCreate(KeyName):
+    auto_name: bool = Field(default=False, alias="autoName", strict=True)
     expires_in_seconds: int = Field(
         alias="expiresInSeconds", ge=MIN_KEY_TTL_SECONDS, le=MAX_KEY_TTL_SECONDS, strict=True,
     )
@@ -134,7 +160,8 @@ def initialize(connection: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             revoked_at TEXT,
             expires_at INTEGER,
-            allowed_models TEXT
+            allowed_models TEXT,
+            ip_allowlist TEXT
         );
         CREATE INDEX IF NOT EXISTS business_keys_project
             ON business_keys(project_id, created_at);
@@ -156,6 +183,8 @@ def initialize(connection: sqlite3.Connection) -> None:
             connection.execute("ALTER TABLE business_keys ADD COLUMN expires_at INTEGER")
         if "allowed_models" not in columns:
             connection.execute("ALTER TABLE business_keys ADD COLUMN allowed_models TEXT")
+        if "ip_allowlist" not in columns:
+            connection.execute("ALTER TABLE business_keys ADD COLUMN ip_allowlist TEXT")
 
 
 def _error(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> HTTPException:
@@ -295,21 +324,32 @@ def require_customer(request: Request) -> CustomerPrincipal:
     return CustomerPrincipal(**dict(customer))
 
 
-def _find_business_key(request: Request, credentials: HTTPAuthorizationCredentials | None) -> BusinessPrincipal | None:
+def _require_key_ip(request: Request, stored: str | None) -> None:
+    # Uvicorn resolves forwarding only from configured trusted peers. Never read client-supplied headers here.
+    if not key_networks.permits(stored, request.client.host if request.client else None):
+        raise _error(403, "key_ip_forbidden", "当前来源 IP 不在该 Key 的白名单内")
+
+
+def _find_business_key(
+    request: Request, credentials: HTTPAuthorizationCredentials | None, *, project_id: str | None = None,
+) -> BusinessPrincipal | None:
     secret = credentials.credentials if credentials and credentials.scheme.lower() == "bearer" else ""
     if not (secret.startswith(KEY_PREFIX) and len(secret) == len(KEY_PREFIX) + 43 and secret.isascii()):
         return None
+    project_clause = " AND k.project_id = ?" if project_id is not None else ""
+    params = (_digest(secret), business_key_now())
     with request.app.state.db.connect() as connection:
         key = connection.execute(
             f"""
-            SELECT k.id AS key_id, k.project_id, a.id AS customer_id, k.allowed_models
+            SELECT k.id AS key_id, k.project_id, a.id AS customer_id, k.allowed_models, k.ip_allowlist
             FROM business_keys k LEFT JOIN customer_accounts a ON a.project_id = k.project_id
-            WHERE k.secret_hash = ? AND {BUSINESS_KEY_ACTIVE_SQL}
+            WHERE k.secret_hash = ? AND {BUSINESS_KEY_ACTIVE_SQL}{project_clause}
             """,
-            (_digest(secret), business_key_now()),
+            params if project_id is None else (*params, project_id),
         ).fetchone()
     if key is None:
         return None
+    _require_key_ip(request, key["ip_allowlist"])
     scope = None if key["allowed_models"] is None else frozenset(json.loads(key["allowed_models"]))
     return BusinessPrincipal(key["project_id"], key["key_id"], key["customer_id"], scope)
 
@@ -331,11 +371,12 @@ def _admit_business_key(request: Request, principal: BusinessPrincipal, *, seeda
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         active = connection.execute(
-            f"SELECT 1 FROM business_keys WHERE id = ? AND project_id = ? AND {BUSINESS_KEY_ACTIVE_SQL}",
+            f"SELECT ip_allowlist FROM business_keys WHERE id = ? AND project_id = ? AND {BUSINESS_KEY_ACTIVE_SQL}",
             (principal.key_id, principal.project_id, business_key_now()),
         ).fetchone()
         if active is None:
             raise _invalid_business_key()
+        _require_key_ip(request, active["ip_allowlist"])
         if seedance:
             model_access.require_project_access(connection, principal.project_id)
             principal.require_video_scope()
@@ -389,8 +430,8 @@ def check_playground_key(
     customer: CurrentCustomer,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(business_bearer)],
 ) -> Response:
-    key = _find_business_key(request, credentials)
-    if key is None or key.project_id != customer.project_id:
+    key = _find_business_key(request, credentials, project_id=customer.project_id)
+    if key is None:
         raise _error(403, "invalid_api_key", "请提供当前项目有效的业务 API Key")
     return Response(status_code=204)
 
@@ -479,19 +520,24 @@ def _public_key(row: sqlite3.Row | dict, *, now: int | None = None) -> dict:
     }
 
 
-def project_keys(connection: sqlite3.Connection, project_id: str, *, now: int | None = None) -> list[dict]:
+def project_keys(
+    connection: sqlite3.Connection, project_id: str, *, now: int | None = None, key_id: str | None = None,
+    include_ip_settings: bool = False,
+) -> list[dict]:
     now = business_key_now() if now is None else now
     keys = connection.execute(
-        """
-        SELECT id, name, prefix, created_at, revoked_at, expires_at, allowed_models FROM business_keys
-        WHERE project_id = ? ORDER BY created_at DESC, id DESC
+        f"""
+        SELECT id, name, prefix, created_at, revoked_at, expires_at, allowed_models, ip_allowlist FROM business_keys
+        WHERE project_id = ? {"AND id = ?" if key_id is not None else ""} ORDER BY created_at DESC, id DESC
         """,
-        (project_id,),
+        (project_id,) if key_id is None else (project_id, key_id),
     )
     visible = None
     result = []
     for key in keys:
         item = _public_key(key, now=now)
+        if include_ip_settings and key["ip_allowlist"] is not None:
+            item["ipAllowlist"] = json.loads(key["ip_allowlist"])
         if key["allowed_models"] is not None:
             if visible is None:
                 visible = {m["id"] for m in project_models(model_access.has_seedance_access(connection, project_id))}
@@ -503,7 +549,7 @@ def project_keys(connection: sqlite3.Connection, project_id: str, *, now: int | 
 @router.get("/keys")
 def list_keys(request: Request, customer: CurrentCustomer) -> dict:
     with request.app.state.db.connect() as connection:
-        return {"keys": project_keys(connection, customer.project_id)}
+        return {"keys": project_keys(connection, customer.project_id, include_ip_settings=True)}
 
 
 @router.get("/key-models")
@@ -513,15 +559,35 @@ def key_models(request: Request, customer: CurrentCustomer) -> dict:
     return {"models": [{"id": m["id"], "type": m["type"]} for m in models]}
 
 
-def _issue_key(
-    request: Request, project_id: str, name: str, *, expires_in_seconds: int | None = None,
-    expires_at: datetime | None = None, allowed_models: list[str] | None = None,
-) -> dict:
+def _name_identity(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).strip().casefold()
+
+
+def _available_key_name(
+    connection: sqlite3.Connection, project_id: str, name: str, now: int, *, exclude_id: str = "", auto: bool = False,
+) -> str:
     name = name.strip()
-    if not name or not name.isprintable():
+    if not name or not name.isprintable() or not _name_identity(name):
         raise _error(422, "invalid_key_name", "请输入有效的密钥名称")
-    secret = KEY_PREFIX + secrets.token_urlsafe(32)
-    now = business_key_now()
+    # Creation and renaming both hold BEGIN IMMEDIATE across this check and the write.
+    taken = {_name_identity(row["name"]) for row in connection.execute(
+        f"SELECT name FROM business_keys WHERE project_id = ? AND id != ? AND {BUSINESS_KEY_ACTIVE_SQL}",
+        (project_id, exclude_id, now),
+    )}
+    if _name_identity(name) not in taken:
+        return name
+    if not auto:
+        raise _error(409, "key_name_conflict", "当前项目已有同名的有效 Key，请换一个名称")
+    serial = 2
+    while True:
+        suffix = f" {serial}"
+        proposed = name[:100 - len(suffix)].rstrip() + suffix
+        if _name_identity(proposed) not in taken:
+            return proposed
+        serial += 1
+
+
+def _key_expiry(now: int, expires_at: datetime | None, expires_in_seconds: int | None) -> int | None:
     try:
         expiry = int(expires_at.timestamp()) if expires_at else None
         if expires_in_seconds is not None:
@@ -530,15 +596,27 @@ def _issue_key(
             if expiry <= now:
                 raise ValueError
             datetime.fromtimestamp(expiry, UTC)
+        return expiry
     except (ValueError, OSError, OverflowError):
         raise _error(422, "invalid_key_expiry", "请选择有效的未来到期时间") from None
-    key = {
-        "id": f"key_{uuid4().hex}", "name": name, "prefix": secret[:16] + "…",
-        "created_at": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"), "revoked_at": None,
-        "expires_at": expiry,
-    }
+
+
+def _issue_key(
+    request: Request, project_id: str, name: str, *, expires_in_seconds: int | None = None,
+    expires_at: datetime | None = None, allowed_models: list[str] | None = None,
+    ip_allowlist: list[str], auto_name: bool = False,
+) -> dict:
+    secret = KEY_PREFIX + secrets.token_urlsafe(32)
     with request.app.state.db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        now = business_key_now()
+        expiry = _key_expiry(now, expires_at, expires_in_seconds)
+        name = _available_key_name(connection, project_id, name, now, auto=auto_name)
+        key = {
+            "id": f"key_{uuid4().hex}", "name": name, "prefix": secret[:16] + "…",
+            "created_at": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"), "revoked_at": None,
+            "expires_at": expiry,
+        }
         if allowed_models is not None:
             visible = {m["id"] for m in project_models(model_access.has_seedance_access(connection, project_id))}
             if not allowed_models or not set(allowed_models) <= visible:
@@ -546,15 +624,17 @@ def _issue_key(
             allowed_models = sorted(set(allowed_models))
         connection.execute(
             """
-            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, expires_at, allowed_models)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, expires_at, allowed_models, ip_allowlist)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (key["id"], project_id, name, key["prefix"], _digest(secret), key["created_at"], expiry,
-             json.dumps(allowed_models) if allowed_models is not None else None),
+            (key["id"], project_id, key["name"], key["prefix"], _digest(secret), key["created_at"], expiry,
+             json.dumps(allowed_models) if allowed_models is not None else None, json.dumps(ip_allowlist) if ip_allowlist else None),
         )
     public = _public_key(key, now=now)
     if allowed_models is not None:
         public["allowedModels"] = allowed_models
+    if ip_allowlist:
+        public["ipAllowlist"] = ip_allowlist
     return {"key": public, "secret": secret}
 
 
@@ -563,13 +643,37 @@ def create_key(payload: KeyCreate, request: Request, customer: CurrentCustomer) 
     return _issue_key(
         request, customer.project_id, payload.name, expires_at=payload.expires_at,
         expires_in_seconds=payload.expires_in_days * 86400 if payload.expires_in_days is not None else None,
-        allowed_models=payload.allowed_models,
+        allowed_models=payload.allowed_models, ip_allowlist=payload.ip_allowlist,
     )
 
 
 @router.post("/keys/temporary", status_code=201)
 def create_temporary_key(payload: TemporaryKeyCreate, request: Request, customer: CurrentCustomer) -> dict:
-    return _issue_key(request, customer.project_id, payload.name, expires_in_seconds=payload.expires_in_seconds)
+    return _issue_key(
+        request, customer.project_id, payload.name, expires_in_seconds=payload.expires_in_seconds,
+        ip_allowlist=payload.ip_allowlist, auto_name=payload.auto_name,
+    )
+
+
+@router.patch("/keys/{key_id}")
+def update_key(key_id: str, payload: KeyUpdate, request: Request, customer: CurrentCustomer) -> dict:
+    project_id = customer.project_id
+    with request.app.state.db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = business_key_now()
+        row = connection.execute(
+            f"SELECT name FROM business_keys WHERE id = ? AND project_id = ? AND {BUSINESS_KEY_ACTIVE_SQL}",
+            (key_id, project_id, now),
+        ).fetchone()
+        if row is None:
+            raise _error(404, "api_key_not_found", "当前项目没有这枚有效的业务 Key")
+        if payload.name is not None and payload.name.strip() != row["name"]:
+            name = _available_key_name(connection, project_id, payload.name, now, exclude_id=key_id)
+            connection.execute("UPDATE business_keys SET name = ? WHERE id = ? AND project_id = ?", (name, key_id, project_id))
+        if "ip_allowlist" in payload.model_fields_set:
+            connection.execute("UPDATE business_keys SET ip_allowlist = ? WHERE id = ? AND project_id = ?",
+                               (json.dumps(payload.ip_allowlist) if payload.ip_allowlist else None, key_id, project_id))
+        return {"key": project_keys(connection, project_id, now=now, key_id=key_id, include_ip_settings=True)[0]}
 
 
 @router.delete("/keys/{key_id}", status_code=204)

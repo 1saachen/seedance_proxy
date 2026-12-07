@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 from datetime import UTC, datetime
 import hashlib
@@ -38,7 +39,7 @@ def _account(client, email):
 
 
 def _new_key(client, csrf):
-    response = client.post("/api/customer/keys", headers={"X-CSRF-Token": csrf}, json={"name": "test key"})
+    response = client.post("/api/customer/keys", headers={"X-CSRF-Token": csrf}, json={"name": f"Task {uuid4().hex[:8]}"})
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["secret"]}
 

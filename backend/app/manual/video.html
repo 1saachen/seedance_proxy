@@ -277,7 +277,7 @@ curl -fSs "$BASE_URL/api/v3/contents/generations/tasks" \
 curl -fSs "$BASE_URL/api/v3/contents/generations/tasks/$TASK_ID" \
   -H "Authorization: Bearer $API_KEY"</code></pre>
           </figure>
-          <p>业务 Key 用于视频和素材 API。项目的全部任务记录、账单和 Key 管理使用工作台登录会话。</p>
+          <p>业务 Key 用于视频和素材 API。启用 IP 白名单后，提交、查询和取消任务都需要从允许的出口 IP 发起。项目的全部任务记录、账单和 Key 管理使用工作台登录会话。</p>
 
           <details>
             <summary>Python 示例 · 创建任务并有界轮询</summary>
@@ -676,6 +676,7 @@ def verify_callback(api_key, timestamp, event_id, signature, raw_body):
               <thead><tr><th scope="col">HTTP 状态与错误码</th><th scope="col">处理方式</th></tr></thead>
               <tbody>
                 <tr><td><code>401 invalid_api_key</code></td><td>检查 <code>Authorization</code> 格式，并在工作台「API 接入」确认该 Key 仍然有效。</td></tr>
+                <tr><td><code>403 key_ip_forbidden</code></td><td>确认调用方的出口 IP。在「API 接入」中打开该 Key 的「设置」，核对白名单中的地址和网段。</td></tr>
                 <tr><td><code>404 video_task_not_found</code>、<code>asset_not_found</code>、<code>upload_not_found</code></td><td>检查资源 ID、入口和所属项目。视频任务与上传记录必须使用原业务 Key。</td></tr>
                 <tr><td><code>409 idempotency_conflict</code>、<code>idempotency_key_conflict</code></td><td>同一幂等键绑定了不同请求。原请求使用原内容，新任务或新文件使用新的幂等键。</td></tr>
                 <tr><td><code>409 video_submission_pending</code>、<code>502 video_submission_unknown</code></td><td>保存任务 ID。用原幂等键和原请求核对提交，避免用新键立即发起生成。</td></tr>

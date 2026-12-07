@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 import sqlite3
 import time
 
@@ -61,7 +62,7 @@ def _open_customer(client: TestClient, email: str) -> dict:
 def _customer_key(client: TestClient, email: str) -> dict:
     customer = _open_customer(client, email)
     response = client.post(
-        f"{CUSTOMER}/keys", headers={"X-CSRF-Token": customer["csrfToken"]}, json={"name": "Synthetic API key"},
+        f"{CUSTOMER}/keys", headers={"X-CSRF-Token": customer["csrfToken"]}, json={"name": f"Synthetic {uuid4().hex[:8]}"},
     )
     assert response.status_code == 201, response.text
     return response.json()

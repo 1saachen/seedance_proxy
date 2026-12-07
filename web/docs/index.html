@@ -51,7 +51,7 @@
         <section id="quickstart" aria-labelledby="quickstart-title">
           <h2 id="quickstart-title">快速接入</h2>
           <ol>
-            <li>登录<a href="/console/#api">工作台</a>，在「API 接入」创建 Key，选择有效期和可用模型。完整 Key 仅在创建时显示一次，请保存在服务端。</li>
+            <li>登录<a href="/console/#api">工作台</a>，用项目内未被有效 Key 使用的名称创建 Key，选择有效期和可用模型。可按需限制调用方的出口 IP。完整 Key 仅在创建成功时显示一次，请立即复制并保存在服务端。</li>
             <li>将工作台提供的 API 地址设为 <code>BASE_URL</code>。以下示例直接拼接完整接口路径。使用要求 OpenAI 兼容基址的工具时，基址应为 <code>$BASE_URL/v1</code>。</li>
             <li>发送 <code>GET /v1/models</code> 确认项目可用的模型 ID，再调用对应的接口。</li>
           </ol>
@@ -140,6 +140,7 @@ curl -fsS "$BASE_URL/v1/images/generations" \
               <tbody>
                 <tr><td><code>401</code></td><td>核对请求头中的完整 API Key，并在工作台「API 接入」确认该 Key 仍然有效。</td></tr>
                 <tr><td><code>403 key_model_forbidden</code></td><td>该 Key 未获准调用此模型。使用 <code>GET /v1/models</code> 查看当前 Key 可用的模型。</td></tr>
+                <tr><td><code>403 key_ip_forbidden</code></td><td>调用来源不在 IP 白名单内。到「API 接入」的 Key 设置中核对应用服务器的出口地址或 CIDR 网段。</td></tr>
                 <tr><td><code>409</code></td><td>检查幂等键是否已用于另一个请求，或原请求是否仍在处理。</td></tr>
                 <tr><td><code>422</code></td><td>从模型列表选择对应类型的 ID，核对 JSON 字段和值。</td></tr>
                 <tr><td><code>429 key_concurrency_exceeded</code></td><td>业务 Key 的共享并发已满。等待已有生成结束后重试。流式对话持续占用并发直到完成或断开。</td></tr>

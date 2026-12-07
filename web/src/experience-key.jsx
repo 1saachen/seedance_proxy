@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { keyCreationNotice } from './key-options.js';
 import './experience-key.css';
 
 export const businessKeyPattern = /^vap_live_[A-Za-z0-9_-]{43}$/;
@@ -42,13 +43,13 @@ export function ExperienceKeyOptions({
         </div>
       </form>
       <form className="experience-key-option" aria-labelledby={id + '-temporary'}
-        aria-describedby={temporaryHelp ? id + '-temporary-help' : undefined}
+        aria-describedby={id + '-temporary-help'}
         onSubmit={(event) => {
           event.preventDefault();
           if (!cannotCreate) onCreate(expiresInSeconds);
         }}>
         <p className="experience-key-option-title" id={id + '-temporary'}>创建临时 Key</p>
-        {temporaryHelp && <p className="experience-key-option-help" id={id + '-temporary-help'}>{temporaryHelp}</p>}
+        <p className="experience-key-option-help" id={id + '-temporary-help'}>{keyCreationNotice}{temporaryHelp && <> {temporaryHelp}</>}</p>
         <div className="experience-key-controls">
           <div className="experience-key-field">
             <label htmlFor={id + '-lifetime'}>临时 Key 有效期</label>

@@ -118,9 +118,17 @@ pnpm dev
 
 「API 接入」创建 Key 时可选长期有效、7 天、30 天、90 天或自定义到期时间（北京时间）。可用模型默认跟随项目授权，也可以仅勾选指定模型。列表显示有效期和模型范围，只列可用 Key。Key 到期或手动删除后，已有用量和账单记录都会保留。
 
+创建窗口会提示完整密钥仅在创建成功时显示一次，请立即复制到服务端。一个项目内有效 Key 的名称不能重复，比较时忽略首尾空白、大小写和全半角差异。删除或到期后可以复用名称，其他项目可独立使用同名 Key。不会自动更改历史名称。体验页自动命名的临时 Key 重名时会追加序号。
+
+需要限制调用来源时，勾选「仅允许指定来源 IP」，填写应用访问平台时的出口 IPv4、IPv6 地址或 CIDR 网段，每行一条或用逗号分隔，最多 256 条。未启用白名单的 Key 可从任意 IP 调用。在列表点「设置」可改名或调整白名单，立即对新请求生效，无需替换密钥。已受理的任务继续处理。客户端 IP 未能识别或不在该 Key 的白名单时，业务 API 返回 `403 key_ip_forbidden`。
+
+部署在反向代理后时，入口代理应以真实连接来源覆盖 `X-Forwarded-For`（例如 Nginx 使用 `proxy_set_header X-Forwarded-For $remote_addr`），Uvicorn 的 `--forwarded-allow-ips` 仅列受信的直接代理，并限制后端只接受该代理的连接。多级入口应先在受信链路中还原来源 IP。应用只使用 ASGI 提供的客户端地址。浏览器传入的 `X-Real-IP` 或 `Forwarded` 不能替代它。
+
 工作台通过同源 `GET /api/customer/key-models` 获取当前项目可选的公开模型 ID，通过 `POST /api/customer/keys` 创建 Key。例如 `{"name":"内容后台","expiresInDays":30,"allowedModels":["glm-5.4"]}` 仅可调用 GLM-5.4。也可使用带时区的 `expiresAt` 指定到期时刻，两种有效期参数只能选其一。只传 `name` 会创建长期有效、跟随项目授权的 Key。体验页通过 `POST /api/customer/keys/temporary` 创建临时 Key，请求包含 `name` 和 900 至 86400 的整数 `expiresInSeconds`。两个创建接口都校验客户会话和 CSRF，完整密钥只在创建时返回。
 
 创建和列表响应中的 `expiresAt` 使用 UTC，长期 Key 为 `null`。对指定模型的 Key，`allowedModels` 列出当前授权范围内的选择。业务接口 `GET /v1/models` 仅返回该 Key 可用的模型。调用未勾选的模型返回 `403 key_model_forbidden`，只选择文本或图片的 Key 也不能访问视频素材接口。项目关闭视频授权后，已有 Key 的视频权限同步失效。Key 到期后新请求返回 `401 invalid_api_key`，已受理的任务继续处理。
+
+两个创建接口都支持可选的 `ipAllowlist`，如 `["203.0.113.10","2001:db8:42::/48"]`。创建时省略或传空数组均表示不限来源。客户会话可通过 `PATCH /api/customer/keys/{key_id}` 携带 CSRF 仅更新 `name` 或 `ipAllowlist`。未提交的字段保持原值，明确传入 `{"ipAllowlist":[]}` 可解除限制。设置接口不会再次返回密钥。名称冲突返回 `409 key_name_conflict`，无效网段返回 `422`。临时 Key 接口显式设置 `autoName: true` 时会自动选择未被使用的名称。
 
 用实例的 API 地址和业务 Key，从终端、API 客户端或应用发起请求。建议先调用模型列表，确认地址、Key 和可用模型。文本和图片的请求示例见[开发者手册](web/docs/index.html)。公开 OpenAPI 位于 `/openapi.json`。
 

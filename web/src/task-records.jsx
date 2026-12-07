@@ -177,6 +177,7 @@ function TaskRecordResults({ snapshot, filters, page, onPage, onRetry, onSelect 
 }
 
 function resultErrorMessage(error) {
+  if (error.code === 'key_ip_forbidden') return '当前来源 IP 不在白名单内，请检查这枚 Key 的设置。';
   if (error.status === 404) return '请填写创建此任务所用的 API Key。';
   if (error.status === 401 || error.status === 403) return '请确认使用的是创建此任务的 API Key，且仍在有效期内。';
   return requestErrorMessage(error);
@@ -220,6 +221,7 @@ function TaskResultDialog({ taskId, videoKey, onClose, onExpired }) {
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error.status === 401) onExpired(true);
+        else if (error.code === 'key_ip_forbidden') setResult({ state: 'error', message: resultErrorMessage(error) });
         else if (error.status === 403) setResult({ state: 'error', message: '请输入当前项目中有效的 API Key。' });
         else setResult({ state: 'error', message: requestErrorMessage(error) });
         return;

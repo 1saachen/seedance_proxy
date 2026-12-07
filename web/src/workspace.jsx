@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } 
 import { activeKeyList, scheduleKeyExpiry } from './active-keys.js';
 import { customerApi, requestErrorMessage } from './api.js';
 import { BillingPricing, BillingUsage, billingModelKinds } from './billing-lines.jsx';
-import { KeyCreateDialog, KeyModelScope } from './key-create.jsx';
+import { KeySettingsDialog, KeyModelScope, KeyIpScope } from './key-create.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { ModelPlayground } from './model-playground.jsx';
 import { ModelPriceList } from './model-prices.jsx';
@@ -243,22 +243,32 @@ function DeleteKeyDialog({ target, busy, error, onClose, onConfirm }) {
 
 function KeyPanel({ state, csrfToken, onExpired }) {
   const createButton = useRef(null);
+  const editButton = useRef(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [target, setTarget] = useState(null);
   const [notice, setNotice] = useState('');
   const available = state.data?.keys;
   useEffect(() => {
     if (!available) return;
     if (target && !available.some((key) => key.id === target.id)) setTarget(null);
+    if (editing && !available.some((key) => key.id === editing.id)) setEditing(null);
     if (created && !available.some((key) => key.id === created.key.id)) setCreated(null);
-  }, [available, target, created]);
+  }, [available, target, editing, created]);
 
-  function onCreated(result) {
+  function closeSettings() {
     setCreating(false);
-    setCreated(result);
+    setEditing(null);
+    (editing && editButton.current?.isConnected ? editButton.current : createButton.current)?.focus();
+  }
+
+  function onSaved(result) {
+    closeSettings();
+    if (editing) setNotice('Key 设置已保存。');
+    else setCreated(result);
     state.refresh();
   }
 
@@ -293,8 +303,8 @@ function KeyPanel({ state, csrfToken, onExpired }) {
           setCreating(true);
         }}>创建 Key</button>
       </div>
-      {creating && <KeyCreateDialog csrfToken={csrfToken} onExpired={onExpired}
-        onClose={() => { setCreating(false); createButton.current?.focus(); }} onCreated={onCreated} />}
+      {(creating || editing) && <KeySettingsDialog key={editing?.id || 'new'} editingKey={editing}
+        csrfToken={csrfToken} onExpired={onExpired} onClose={closeSettings} onSaved={onSaved} />}
       {error && !target && (
         <p className="message error panel-message" role="alert">
           {error}
@@ -321,6 +331,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                     <th scope="col">名称</th>
                     <th scope="col">密钥前缀</th>
                     <th scope="col">可用模型</th>
+                    <th scope="col">来源 IP</th>
                     <th scope="col">创建时间</th>
                     <th scope="col">到期时间</th>
                     <th scope="col">操作</th>
@@ -334,9 +345,15 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                         <code>{key.prefix}</code>
                       </td>
                       <td><KeyModelScope models={key.allowedModels} /></td>
+                      <td><KeyIpScope addresses={key.ipAllowlist} /></td>
                       <td>{formatDate(key.createdAt)}</td>
                       <td>{key.expiresAt == null ? '长期有效' : formatDate(key.expiresAt)}</td>
-                      <td>
+                      <td><div className="key-row-actions">
+                        <button className="key-settings-action" disabled={busy} aria-label={`设置 ${key.name}`}
+                          onClick={(event) => {
+                            editButton.current = event.currentTarget;
+                            setError(''); setNotice(''); setEditing(key);
+                          }}>设置</button>
                         <button
                           className="text-danger"
                           disabled={busy}
@@ -348,7 +365,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                         >
                           删除
                         </button>
-                      </td>
+                      </div></td>
                     </tr>
                   ))}
                 </tbody>
