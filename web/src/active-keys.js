@@ -10,3 +10,14 @@ export function activeKeyList(keys = [], now = Date.now()) {
   });
   return { keys: active, nextExpiry };
 }
+
+export function scheduleKeyExpiry(expiry, recheck, clock = globalThis) {
+  let timer;
+  function arm() {
+    const remaining = expiry - clock.Date.now();
+    if (remaining <= 0) recheck();
+    else timer = clock.setTimeout(arm, Math.min(remaining, 2 ** 31 - 1));
+  }
+  arm();
+  return () => clock.clearTimeout(timer);
+}

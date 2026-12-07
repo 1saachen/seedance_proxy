@@ -964,27 +964,10 @@ input {
 .empty .button {
   margin-top: 0.65rem;
 }
-.key-form {
-  display: grid;
-  gap: 0.34rem;
-  margin-block: 0 0.85rem;
-  padding: 0.85rem 1.2rem;
-  border-block: 1px solid var(--line);
-  background: #f9fafe;
-}
-.key-form label,
 .month-filter {
   color: var(--text);
   font-size: 0.9rem;
   font-weight: 650;
-}
-.key-form > div {
-  display: flex;
-  gap: 0.55rem;
-  max-width: 33rem;
-}
-.key-form input {
-  min-width: 0;
 }
 .month-filter {
   display: flex;
@@ -1052,8 +1035,8 @@ input {
   border-top: 1px solid var(--line);
   border-radius: 0 0 0.65rem 0.65rem;
 }
-.workspace .key-table table { min-width: 36rem; }
-.key-table td:is(:nth-child(3), :nth-child(4)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workspace .key-table table { min-width: 45rem; }
+.key-table td:is(:nth-child(4), :nth-child(5)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .workspace tbody tr:hover { background: #f9fafe; }
 table {
   width: 100%;

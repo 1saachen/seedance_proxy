@@ -116,9 +116,11 @@ pnpm dev
 
 客户账号密码长度为 8 至 128 个字符。登录工作台后，在「API 接入」创建 API Key 并将它保存在应用服务端。完整 Key 只在创建时显示一次。调用下列接口使用 `Authorization: Bearer <API_KEY>`。
 
-「API 接入」只列出可用的 Key。临时 Key 到期后会自动从页面移除，也可以点击「删除」立即停止使用某个 Key。两种情况下，已有用量和账单记录都会保留。
+「API 接入」创建 Key 时可选长期有效、7 天、30 天、90 天或自定义到期时间（北京时间）。可用模型默认跟随项目授权，也可以仅勾选指定模型。列表显示有效期和模型范围，只列可用 Key。Key 到期或手动删除后，已有用量和账单记录都会保留。
 
-工作台通过同源 `POST /api/customer/keys` 创建长期 Key，通过 `POST /api/customer/keys/temporary` 创建临时 Key。两个接口都使用客户会话和 CSRF 校验。临时 Key 请求 JSON 包含 `name` 和整数 `expiresInSeconds`，有效期范围为 900 至 86400 秒。创建和列表响应中的 `expiresAt` 是 UTC 时间，长期 Key 为 `null`。到期后，服务端立即拒绝该 Key 的新业务请求，返回 `401 invalid_api_key`。已经受理的任务继续处理，历史用量和账单可按原 Key 核对。
+工作台通过同源 `GET /api/customer/key-models` 获取当前项目可选的公开模型 ID，通过 `POST /api/customer/keys` 创建 Key。例如 `{"name":"内容后台","expiresInDays":30,"allowedModels":["glm-5.4"]}` 仅可调用 GLM-5.4。也可使用带时区的 `expiresAt` 指定到期时刻，两种有效期参数只能选其一。只传 `name` 会创建长期有效、跟随项目授权的 Key。体验页通过 `POST /api/customer/keys/temporary` 创建临时 Key，请求包含 `name` 和 900 至 86400 的整数 `expiresInSeconds`。两个创建接口都校验客户会话和 CSRF，完整密钥只在创建时返回。
+
+创建和列表响应中的 `expiresAt` 使用 UTC，长期 Key 为 `null`。对指定模型的 Key，`allowedModels` 列出当前授权范围内的选择。业务接口 `GET /v1/models` 仅返回该 Key 可用的模型。调用未勾选的模型返回 `403 key_model_forbidden`，只选择文本或图片的 Key 也不能访问视频素材接口。项目关闭视频授权后，已有 Key 的视频权限同步失效。Key 到期后新请求返回 `401 invalid_api_key`，已受理的任务继续处理。
 
 用实例的 API 地址和业务 Key，从终端、API 客户端或应用发起请求。建议先调用模型列表，确认地址、Key 和可用模型。文本和图片的请求示例见[开发者手册](web/docs/index.html)。公开 OpenAPI 位于 `/openapi.json`。
 

@@ -59,6 +59,7 @@ const failureMessages = {
 };
 
 function businessError(error) {
+  if (error.code === 'key_model_forbidden') return '此 Key 未获准使用该视频模型，请在「API 接入」查看可用模型。';
   const spendMessage = projectSpendErrorMessage(error.code);
   if (spendMessage) return spendMessage;
   if (error.code === 'key_rpm_exceeded' && error.retryAfter) {

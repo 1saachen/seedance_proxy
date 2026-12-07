@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import billing, general_billing, general_models, model_access, model_api, official_price_import, spend_estimates
 from .accounts import CurrentCustomer
+from .model_catalog import SeedanceModel
 from .volcengine_prices import GENERAL_METERS
 
 
@@ -89,7 +90,7 @@ def _general_estimate(
 
 
 def _video_estimate(
-    connection: sqlite3.Connection, payload: VideoEstimate, model: model_api.SeedanceModel, now: int, payable_bps: int,
+    connection: sqlite3.Connection, payload: VideoEstimate, model: SeedanceModel, now: int, payable_bps: int,
 ) -> dict:
     if payload.inherits_geometry or payload.task_type in {"edit", "extend"} or (
         model.video.frame_ratio_adaptive and payload.has_video_input and payload.task_type is None

@@ -1,9 +1,10 @@
 const customerPath = '/api/customer';
 
 export class ApiError extends Error {
-  constructor(status) {
+  constructor(status, code) {
     super(`Customer API: HTTP ${status}`);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -21,7 +22,10 @@ async function request(path, { method = 'GET', body, csrfToken, bearerKey, signa
     body: body ? JSON.stringify(body) : undefined,
     signal,
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) {
+    const detail = path === '/keys' && method === 'POST' ? (await response.json().catch(() => null))?.detail : null;
+    throw new ApiError(response.status, typeof detail?.code === 'string' ? detail.code : undefined);
+  }
   if (response.status === 204) return null;
   return csv ? response.blob() : response.json();
 }
@@ -40,7 +44,9 @@ export const customerApi = {
   register: (body) => request('/register', { method: 'POST', body }),
   logout: (csrfToken) => request('/logout', { method: 'POST', csrfToken }),
   keys: (signal) => request('/keys', { signal }),
-  createKey: (name, csrfToken, signal) => request('/keys', { method: 'POST', body: { name }, csrfToken, signal }),
+  keyModels: (signal) => request('/key-models', { signal }),
+  createKey: (options, csrfToken, signal) =>
+    request('/keys', { method: 'POST', body: typeof options === 'string' ? { name: options } : options, csrfToken, signal }),
   createTemporaryKey: (name, expiresInSeconds, csrfToken, signal) =>
     request('/keys/temporary', { method: 'POST', body: { name, expiresInSeconds }, csrfToken, signal }),
   deleteKey: (id, csrfToken) => request(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken }),

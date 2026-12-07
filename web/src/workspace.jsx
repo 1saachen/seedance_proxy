@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { activeKeyList } from './active-keys.js';
+import { activeKeyList, scheduleKeyExpiry } from './active-keys.js';
 import { customerApi, requestErrorMessage } from './api.js';
 import { BillingPricing, BillingUsage, billingModelKinds } from './billing-lines.jsx';
+import { KeyCreateDialog, KeyModelScope } from './key-create.jsx';
 import { KeyReveal } from './key-reveal.jsx';
 import { ModelPlayground } from './model-playground.jsx';
 import { ModelPriceList } from './model-prices.jsx';
@@ -96,8 +97,7 @@ function useActiveKeys(load, onExpired, enabled) {
   const { keys, nextExpiry } = activeKeyList(state.data?.keys);
   useEffect(() => {
     if (nextExpiry === null) return;
-    const timer = window.setTimeout(recheck, Math.max(0, nextExpiry - Date.now()));
-    return () => window.clearTimeout(timer);
+    return scheduleKeyExpiry(nextExpiry, recheck);
   }, [nextExpiry]);
   useEffect(() => {
     if (!enabled) return;
@@ -242,9 +242,11 @@ function DeleteKeyDialog({ target, busy, error, onClose, onConfirm }) {
 }
 
 function KeyPanel({ state, csrfToken, onExpired }) {
+  const createButton = useRef(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(null);
+  const [creating, setCreating] = useState(false);
   const [target, setTarget] = useState(null);
   const [notice, setNotice] = useState('');
   const available = state.data?.keys;
@@ -254,28 +256,10 @@ function KeyPanel({ state, csrfToken, onExpired }) {
     if (created && !available.some((key) => key.id === created.key.id)) setCreated(null);
   }, [available, target, created]);
 
-  async function create(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const name = new FormData(form).get('name').trim();
-    if (!name) {
-      setError('请输入 API Key 名称。');
-      return;
-    }
-    setError('');
-    setNotice('');
-    setBusy(true);
-    try {
-      const result = await customerApi.createKey(name, csrfToken);
-      form.reset();
-      setCreated(result);
-      state.refresh();
-    } catch (problem) {
-      if (problem.status === 401) onExpired(true);
-      else setError(requestErrorMessage(problem));
-    } finally {
-      setBusy(false);
-    }
+  function onCreated(result) {
+    setCreating(false);
+    setCreated(result);
+    state.refresh();
   }
 
   async function deleteKey() {
@@ -298,28 +282,19 @@ function KeyPanel({ state, csrfToken, onExpired }) {
 
   return (
     <section className="panel key-panel" aria-labelledby="keys-heading">
-      <div className="panel-head">
+      <div className="panel-head key-panel-head">
         <div>
           <h2 id="keys-heading">API Key</h2>
-          <p>创建一个 Key 并保存在应用的服务端。完整 Key 只在创建时显示一次。</p>
+          <p>为不同应用分别创建 Key。完整密钥只在创建时显示一次，请保存在服务端。</p>
         </div>
+        <button ref={createButton} className="button primary" disabled={busy || Boolean(created)} onClick={() => {
+          setError('');
+          setNotice('');
+          setCreating(true);
+        }}>创建 Key</button>
       </div>
-      <form className="key-form" onSubmit={create}>
-        <label htmlFor="key-name">Key 名称</label>
-        <div>
-          <input
-            id="key-name"
-            name="name"
-            placeholder="例如，我的网站"
-            maxLength={100}
-            required
-            disabled={busy || Boolean(created)}
-          />
-          <button className="button primary" disabled={busy || Boolean(created)}>
-            {busy && !target ? '正在创建…' : '创建 Key'}
-          </button>
-        </div>
-      </form>
+      {creating && <KeyCreateDialog csrfToken={csrfToken} onExpired={onExpired}
+        onClose={() => { setCreating(false); createButton.current?.focus(); }} onCreated={onCreated} />}
       {error && !target && (
         <p className="message error panel-message" role="alert">
           {error}
@@ -330,7 +305,10 @@ function KeyPanel({ state, csrfToken, onExpired }) {
           {notice}
         </p>
       )}
-      {created && <KeyReveal secret={created.secret} onClose={() => setCreated(null)} />}
+      {created && <KeyReveal secret={created.secret} expiresAt={created.key.expiresAt} onClose={() => {
+        setCreated(null);
+        requestAnimationFrame(() => createButton.current?.focus());
+      }} />}
       <LoadState state={state}>
         {({ keys }) =>
           keys.length === 0 ? (
@@ -341,7 +319,8 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                 <thead>
                   <tr>
                     <th scope="col">名称</th>
-                    <th scope="col">前缀</th>
+                    <th scope="col">密钥前缀</th>
+                    <th scope="col">可用模型</th>
                     <th scope="col">创建时间</th>
                     <th scope="col">到期时间</th>
                     <th scope="col">操作</th>
@@ -354,6 +333,7 @@ function KeyPanel({ state, csrfToken, onExpired }) {
                       <td>
                         <code>{key.prefix}</code>
                       </td>
+                      <td><KeyModelScope models={key.allowedModels} /></td>
                       <td>{formatDate(key.createdAt)}</td>
                       <td>{key.expiresAt == null ? '长期有效' : formatDate(key.expiresAt)}</td>
                       <td>

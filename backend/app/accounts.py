@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import sqlite3
@@ -11,9 +12,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from . import key_limits, model_access
+from .model_catalog import SEEDANCE_MODELS, project_models
 
 
 SESSION_COOKIE = "seedance_customer_session"
@@ -44,6 +46,18 @@ class BusinessPrincipal:
     project_id: str
     key_id: str
     customer_id: str | None = None
+    allowed_models: frozenset[str] | None = None
+
+    def allows_model(self, model: str) -> bool:
+        return self.allowed_models is None or model in self.allowed_models
+
+    def require_model(self, model: str) -> None:
+        if not self.allows_model(model):
+            raise _error(403, "key_model_forbidden", "此 Key 不允许调用该模型")
+
+    def require_video_scope(self) -> None:
+        if self.allowed_models is not None and self.allowed_models.isdisjoint(SEEDANCE_MODELS):
+            raise _error(403, "key_model_forbidden", "此 Key 未获准使用视频模型")
 
     def ark_user_identifier(self, end_user: str | None = None) -> str:
         if end_user is not None:
@@ -56,11 +70,35 @@ class Credentials(BaseModel):
     password: SecretStr
 
 
-class KeyCreate(BaseModel):
+class KeyName(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(max_length=100)
 
 
-class TemporaryKeyCreate(KeyCreate):
+class KeyCreate(KeyName):
+    expires_in_days: int | None = Field(default=None, alias="expiresInDays", ge=1, strict=True)
+    expires_at: AwareDatetime | None = Field(default=None, alias="expiresAt")
+    allowed_models: list[Annotated[str, Field(min_length=1, max_length=80)]] | None = Field(
+        default=None, alias="allowedModels", min_length=1,
+    )
+
+    @field_validator("expires_at", mode="before")
+    @classmethod
+    def timestamp_has_offset(cls, value):
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("expiresAt must be a timestamp with a timezone")
+        return datetime.fromisoformat(value)
+
+    @model_validator(mode="after")
+    def one_expiry(self):
+        if self.expires_at is not None and self.expires_in_days is not None:
+            raise ValueError("Choose either expiresAt or expiresInDays")
+        return self
+
+
+class TemporaryKeyCreate(KeyName):
     expires_in_seconds: int = Field(
         alias="expiresInSeconds", ge=MIN_KEY_TTL_SECONDS, le=MAX_KEY_TTL_SECONDS, strict=True,
     )
@@ -95,7 +133,8 @@ def initialize(connection: sqlite3.Connection) -> None:
             secret_hash TEXT UNIQUE NOT NULL,
             created_at TEXT NOT NULL,
             revoked_at TEXT,
-            expires_at INTEGER
+            expires_at INTEGER,
+            allowed_models TEXT
         );
         CREATE INDEX IF NOT EXISTS business_keys_project
             ON business_keys(project_id, created_at);
@@ -115,6 +154,8 @@ def initialize(connection: sqlite3.Connection) -> None:
         columns = {column[1] for column in connection.execute("PRAGMA table_info(business_keys)")}
         if "expires_at" not in columns:
             connection.execute("ALTER TABLE business_keys ADD COLUMN expires_at INTEGER")
+        if "allowed_models" not in columns:
+            connection.execute("ALTER TABLE business_keys ADD COLUMN allowed_models TEXT")
 
 
 def _error(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> HTTPException:
@@ -261,13 +302,16 @@ def _find_business_key(request: Request, credentials: HTTPAuthorizationCredentia
     with request.app.state.db.connect() as connection:
         key = connection.execute(
             f"""
-            SELECT k.id AS key_id, k.project_id, a.id AS customer_id
+            SELECT k.id AS key_id, k.project_id, a.id AS customer_id, k.allowed_models
             FROM business_keys k LEFT JOIN customer_accounts a ON a.project_id = k.project_id
             WHERE k.secret_hash = ? AND {BUSINESS_KEY_ACTIVE_SQL}
             """,
             (_digest(secret), business_key_now()),
         ).fetchone()
-    return BusinessPrincipal(**dict(key)) if key is not None else None
+    if key is None:
+        return None
+    scope = None if key["allowed_models"] is None else frozenset(json.loads(key["allowed_models"]))
+    return BusinessPrincipal(key["project_id"], key["key_id"], key["customer_id"], scope)
 
 
 def _invalid_business_key() -> HTTPException:
@@ -294,6 +338,7 @@ def _admit_business_key(request: Request, principal: BusinessPrincipal, *, seeda
             raise _invalid_business_key()
         if seedance:
             model_access.require_project_access(connection, principal.project_id)
+            principal.require_video_scope()
         retry_after = key_limits.admit_request(connection, principal.key_id)
     if retry_after is not None:
         raise _error(429, "key_rpm_exceeded", "API Key reached its request limit", {"Retry-After": str(retry_after)})
@@ -321,6 +366,7 @@ def authenticate_seedance_business_key(
     principal = authenticate_business_key(request, credentials)
     with request.app.state.db.connect() as connection:
         model_access.require_project_access(connection, principal.project_id)
+    principal.require_video_scope()
     return principal
 
 
@@ -437,12 +483,21 @@ def project_keys(connection: sqlite3.Connection, project_id: str, *, now: int | 
     now = business_key_now() if now is None else now
     keys = connection.execute(
         """
-        SELECT id, name, prefix, created_at, revoked_at, expires_at FROM business_keys
+        SELECT id, name, prefix, created_at, revoked_at, expires_at, allowed_models FROM business_keys
         WHERE project_id = ? ORDER BY created_at DESC, id DESC
         """,
         (project_id,),
     )
-    return [_public_key(key, now=now) for key in keys]
+    visible = None
+    result = []
+    for key in keys:
+        item = _public_key(key, now=now)
+        if key["allowed_models"] is not None:
+            if visible is None:
+                visible = {m["id"] for m in project_models(model_access.has_seedance_access(connection, project_id))}
+            item["allowedModels"] = [alias for alias in json.loads(key["allowed_models"]) if alias in visible]
+        result.append(item)
+    return result
 
 
 @router.get("/keys")
@@ -451,31 +506,65 @@ def list_keys(request: Request, customer: CurrentCustomer) -> dict:
         return {"keys": project_keys(connection, customer.project_id)}
 
 
-def _issue_key(request: Request, project_id: str, name: str, *, expires_in_seconds: int | None = None) -> dict:
+@router.get("/key-models")
+def key_models(request: Request, customer: CurrentCustomer) -> dict:
+    with request.app.state.db.connect() as connection:
+        models = project_models(model_access.has_seedance_access(connection, customer.project_id))
+    return {"models": [{"id": m["id"], "type": m["type"]} for m in models]}
+
+
+def _issue_key(
+    request: Request, project_id: str, name: str, *, expires_in_seconds: int | None = None,
+    expires_at: datetime | None = None, allowed_models: list[str] | None = None,
+) -> dict:
     name = name.strip()
     if not name or not name.isprintable():
         raise _error(422, "invalid_key_name", "请输入有效的密钥名称")
     secret = KEY_PREFIX + secrets.token_urlsafe(32)
     now = business_key_now()
+    try:
+        expiry = int(expires_at.timestamp()) if expires_at else None
+        if expires_in_seconds is not None:
+            expiry = now + expires_in_seconds
+        if expiry is not None:
+            if expiry <= now:
+                raise ValueError
+            datetime.fromtimestamp(expiry, UTC)
+    except (ValueError, OSError, OverflowError):
+        raise _error(422, "invalid_key_expiry", "请选择有效的未来到期时间") from None
     key = {
         "id": f"key_{uuid4().hex}", "name": name, "prefix": secret[:16] + "…",
         "created_at": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"), "revoked_at": None,
-        "expires_at": now + expires_in_seconds if expires_in_seconds is not None else None,
+        "expires_at": expiry,
     }
     with request.app.state.db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if allowed_models is not None:
+            visible = {m["id"] for m in project_models(model_access.has_seedance_access(connection, project_id))}
+            if not allowed_models or not set(allowed_models) <= visible:
+                raise _error(422, "invalid_key_models", "请选择当前项目已获授权的模型")
+            allowed_models = sorted(set(allowed_models))
         connection.execute(
             """
-            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO business_keys (id, project_id, name, prefix, secret_hash, created_at, expires_at, allowed_models)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (key["id"], project_id, name, key["prefix"], _digest(secret), key["created_at"], key["expires_at"]),
+            (key["id"], project_id, name, key["prefix"], _digest(secret), key["created_at"], expiry,
+             json.dumps(allowed_models) if allowed_models is not None else None),
         )
-    return {"key": _public_key(key, now=now), "secret": secret}
+    public = _public_key(key, now=now)
+    if allowed_models is not None:
+        public["allowedModels"] = allowed_models
+    return {"key": public, "secret": secret}
 
 
 @router.post("/keys", status_code=201)
 def create_key(payload: KeyCreate, request: Request, customer: CurrentCustomer) -> dict:
-    return _issue_key(request, customer.project_id, payload.name)
+    return _issue_key(
+        request, customer.project_id, payload.name, expires_at=payload.expires_at,
+        expires_in_seconds=payload.expires_in_days * 86400 if payload.expires_in_days is not None else None,
+        allowed_models=payload.allowed_models,
+    )
 
 
 @router.post("/keys/temporary", status_code=201)

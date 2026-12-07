@@ -28,18 +28,10 @@ from .accounts import (
     BusinessPrincipal, CurrentCustomer, authenticate_business_key, business_bearer, require_business_key,
 )
 from .db import Database
+from .model_catalog import IMAGE_MODELS, TEXT_MODELS
 from .urls import is_public_https
 
 
-TEXT_MODELS = {
-    "doubao-seed-2.1-lite": "doubao-seed-2-1-lite-260915",
-    "doubao-seed-2.1-pro": "doubao-seed-2-1-pro-260915",
-    "glm-5.4": "glm-5-4-261123",
-}
-IMAGE_MODELS = {
-    "doubao-seedream-5.5": "doubao-seedream-5-5-261028",
-    "doubao-seedream-5.0-pro": "doubao-seedream-5-0-pro-260628",
-}
 CHAT_PATH = "/api/v3/chat/completions"
 IMAGE_PATH = "/api/v3/images/generations"
 MAX_BODY_BYTES = 1024 * 1024
@@ -92,14 +84,6 @@ class GeneralModelRoute(APIRoute):
 
 
 router = APIRouter(route_class=GeneralModelRoute)
-
-
-def list_public_models() -> list[dict]:
-    return [
-        {"id": alias, "object": "model", "owned_by": "volcengine", "type": kind}
-        for kind, entries in (("text", TEXT_MODELS), ("image", IMAGE_MODELS))
-        for alias in entries
-    ]
 
 
 def initialize(connection: sqlite3.Connection) -> None:
@@ -658,6 +642,7 @@ class _TrackedChatResponse(StreamingResponse):
 async def chat_completions(payload: ChatRequest, request: Request, principal: Principal):
     """The relay adds a server-generated safety_identifier to every upstream chat request, including streams."""
     model = payload.model
+    principal.require_model(model)
     upstream_model = TEXT_MODELS[model]
     headers = _provider_headers(request, stream=payload.stream)
     parameters = payload.model_dump(exclude_none=True, exclude={"n", "stream_options"})
@@ -731,6 +716,7 @@ async def generate_image(
     payload: ImageRequest, request: Request, principal: Principal, idempotency_key: IdempotencyHeader = None,
 ):
     """The relay adds a server-generated safety_identifier to the upstream image request."""
+    principal.require_model(payload.model)
     if idempotency_key is not None and not re.fullmatch(r"[\x21-\x7e]{1,128}", idempotency_key):
         raise _error(422, "idempotency_key_invalid", "Idempotency-Key must contain 1 to 128 visible ASCII characters")
     parameters = payload.model_dump(exclude_none=True, exclude={"n"})

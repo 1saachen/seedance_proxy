@@ -241,7 +241,7 @@ button:disabled {
             <li>在工作台查看 <strong>API 地址（Base URL）</strong>，调用时把接口路径拼在地址后面。</li>
             <li>登录<a href="/console/">工作台</a>，在「API 接入」创建并保存<strong>业务 API Key</strong>。完整 Key 只显示一次。</li>
           </ul>
-          <p>先发 <code>GET /v1/models</code> 确认可用模型。把请求地址设为 API 地址加 <code>/v1/models</code>，并添加 <code>Authorization: Bearer &lt;API_KEY&gt;</code> 请求头。</p>
+          <p>先发 <code>GET /v1/models</code> 确认这枚 Key 可用的视频模型。只有项目已开通且在 Key 模型范围内的型号才会列出。把请求地址设为 API 地址加 <code>/v1/models</code>，并添加 <code>Authorization: Bearer &lt;API_KEY&gt;</code> 请求头。</p>
           <p>从返回的 <code>data[].id</code> 选择模型，按<a href="#create-video">创建视频任务</a>的接口发送 JSON。若使用第三方客户端，需要支持该接口或能自定义 HTTP 请求。</p>
           <p>以下 Bash 和 Python 示例从运行命令的终端读取 <code>BASE_URL</code> 和 <code>API_KEY</code>。请妥善保管 Key，避免把真实 Key 写进公开代码或网页前端。</p>
           <figure class="docs-example">

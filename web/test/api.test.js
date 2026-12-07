@@ -185,6 +185,22 @@ test('temporary API Key creation uses its dedicated endpoint and sends lifetime 
   assert.deepEqual(JSON.parse(options.body), { name: '模型体验', expiresInSeconds: 3600 });
 });
 
+test('the customer selects permitted models from the session catalog and submits expiry and scope with CSRF', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (path) =>
+    path.endsWith('/key-models') ? json({ models: [{ id: 'glm-5.4', type: 'text' }] }) :
+      json({ detail: { code: 'invalid_key_models' } }, 422));
+  assert.deepEqual((await customerApi.keyModels()).models.map((m) => m.id), ['glm-5.4']);
+  const form = { name: '脚本', expiresInDays: 30, allowedModels: ['glm-5.4'] };
+  await assert.rejects(customerApi.createKey(form, 'csrf-only'), (e) => e.status === 422 && e.code === 'invalid_key_models');
+  const [[read, get], [write, post]] = fetch.mock.calls.map((c) => c.arguments);
+  assert.equal(read, '/api/customer/key-models');
+  assert.equal(get.credentials, 'same-origin');
+  assert.equal(write, '/api/customer/keys');
+  assert.deepEqual(JSON.parse(post.body), form);
+  assert.equal(post.headers['X-CSRF-Token'], 'csrf-only');
+  assert.equal(post.headers.Authorization, undefined);
+});
+
 test('expired sessions preserve status and do not replay mutations', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => json({ detail: 'fixture' }, 401));
   await assert.rejects(
