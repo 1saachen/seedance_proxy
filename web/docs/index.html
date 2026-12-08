@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>模型体验与 API 接入 | Rich 中转开发文档</title>
-    <meta name="description" content="Rich 中转接入手册。查看鉴权、豆包 Seed 与 GLM-5.4 对话、Seedream 图片生成及用量查询。" />
+    <title>模型 API 接入文档与 cURL 示例 | Rich 中转</title>
+    <meta name="description" content="从创建业务 Key 到第一次请求，配置兼容客户端的 API 基址，用 cURL 查询模型、调用文本对话或生成图片，并按错误码排查失败请求。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:site_name" content="Rich 中转" />
-    <meta property="og:title" content="模型体验与 API 接入 | Rich 中转开发文档" />
-    <meta property="og:description" content="在应用中调用火山方舟文本与图片模型。" />
+    <meta property="og:title" content="模型 API 接入文档与 cURL 示例 | Rich 中转" />
+    <meta property="og:description" content="从创建业务 Key 到第一次请求，配置兼容客户端的 API 基址，用 cURL 查询模型、调用文本对话或生成图片，并按错误码排查失败请求。" />
     <meta name="theme-color" content="#f3f5fa" />
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/docs-assets/reference.css" />
@@ -43,8 +43,9 @@
         </ul>
       </nav>
       <main id="docs-main" class="docs-main">
+        <nav class="guide-crumb" aria-label="面包屑"><a href="/">Rich 中转</a><span aria-hidden="true"> / </span><span aria-current="page">API 接入文档</span></nav>
         <header>
-          <h1>模型体验与 API 接入</h1>
+          <h1>模型 API 接入文档</h1>
           <p>用项目的业务 API Key 调用豆包 Seed、智谱 GLM-5.4 语言模型和 Seedream 生图模型。也可以先在工作台<a href="/console/#models?type=text">体验对话</a>或<a href="/console/#models?type=image">体验生图</a>。</p>
         </header>
 
@@ -82,7 +83,7 @@ curl -fsS "$BASE_URL/v1/models" \
               </tbody>
             </table>
           </div>
-          <p>登录工作台，在<a href="/console/#prices">模型清单</a>中查看各档单价。</p>
+          <p>按任务查看<a href="/models/doubao-seed/">豆包 Seed 2.1 选型指南</a>、<a href="/models/glm-5-4/">GLM-5.4 深度思考参数</a>或<a href="/models/seedream/">Seedream 参考图与尺寸</a>。可直接查看<a href="/pricing/">模型参考价格与计费示例</a>，登录后在<a href="/console/#prices">项目模型清单</a>核对各档单价。</p>
         </section>
 
         <section id="chat" aria-labelledby="chat-title">

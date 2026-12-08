@@ -28,6 +28,31 @@ pnpm dev
 
 通过前端控制台打印的本地地址访问，工作台入口为 `/console/`，开发者手册入口为 `/docs/`。开发服务器将 API 请求代理到本地后端。公开部署前应启用 HTTPS 和 Secure Cookie，并控制客户开通流程。注册默认关闭。
 
+## 百度与 Google 搜索
+
+[Rich 中转](https://richproxy.richbest.cn/) 对外提供六个静态 HTML 页面。不开启 JavaScript 也能阅读正文和跟随链接。开发者可直接查看 [API 接入文档](https://richproxy.richbest.cn/docs/)、[豆包 Seed 选型](https://richproxy.richbest.cn/models/doubao-seed/)、[GLM-5.4 推理](https://richproxy.richbest.cn/models/glm-5-4/)、[Seedream 图片生成](https://richproxy.richbest.cn/models/seedream/)和[模型价格](https://richproxy.richbest.cn/pricing/)。价格页列明方舟公开参考价的版本，客户合同价及受限能力由登录后的工作台提供。
+
+### 正式域名构建
+
+在仓库根目录打开 PowerShell，给本次前端构建设置正式域名。可选的 `SEEDANCE_GOOGLE_SITE_VERIFICATION`、`SEEDANCE_BAIDU_SITE_VERIFICATION` 只接受各自站长平台签发的公开 HTML 标签 `content` 值。验证通过后继续保留标签。百度推送令牌、账号口令和 API 密钥不得填入这两个变量。
+
+```powershell
+$env:SEEDANCE_SITE_ORIGIN = "https://richproxy.richbest.cn"
+Push-Location web
+pnpm build
+Pop-Location
+```
+
+构建会把各自的规范网址、站点名称或面包屑结构化数据写入 HTML，生成 [robots.txt](https://richproxy.richbest.cn/robots.txt) 和[站点地图](https://richproxy.richbest.cn/sitemap.xml)。未配置正式域名的构建禁止抓取，页面带 `noindex`，且不生成站点地图或验证标签。本地开发始终禁止索引。
+
+静态服务器应按目录提供 `index.html`，对不存在的页面返回 HTTP 404。发布后还应检查公网响应头。如果网关原来为全站发送 `X-Robots-Tag: noindex`，可在 `web` 目录用 `node scripts/nginx-search-map.js` 生成按公开路径放行的 Nginx `map`，放在 `http` 上下文。该域名的 `server` 使用 `add_header X-Robots-Tag $richproxy_robots always;`。新增公开路径时同步更新映射。工作台和管理端的 HTML 保留 `noindex` 并允许爬虫读取该指令，私有资源继续由服务端鉴权。
+
+### 提交与效果跟踪
+
+1. 在 [Google Search Console](https://search.google.com/search-console/) 选择已验证的网站资源，提交 `https://richproxy.richbest.cn/sitemap.xml`。用「网址检查」抽查首页、模型页和价格页的抓取与规范网址。[Google 站点验证](https://support.google.com/webmasters/answer/9008080?hl=zh-Hans)和[站点地图说明](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap?hl=zh-cn)列出了操作条件。
+2. 在[百度站点管理](https://ziyuan.baidu.com/site/index)验证 HTTPS 站点，在[普通收录](https://ziyuan.baidu.com/linksubmit/index)提交站点地图。如果账号没有 sitemap 配额，可按可用的手动提交入口逐条提交地图里的规范网址。用抓取诊断核查响应，再查索引量。百度[平台使用指南](https://ziyuan.baidu.com/college/articleinfo/?id=3329)说明了提交方式。
+3. 记录两家平台各自的提交时间与处理结果。上线后按周查看已收录页数、查询词、展现和点击，在 Google 同时看平均排名。分别跟踪「豆包 Seed API」「GLM-5.4 API」「Seedream 图片生成 API」及价格相关词，结合对应落地页调整内容。提交成功只代表平台收到网址，收录、展现和排名以平台报告为准。
+
 ## 客户模型清单
 
 在首页或工作台点「模型清单」（`/console/#prices`）。用客户账号登录即可查看每个模型的计费档位和单价，无需业务 Key。文本区分普通输入、缓存命中输入和输出，单位为元／百万 Token。图片按参考图和输出像素分档，单位为元／张。已获视频授权的项目还能按分辨率及有无视频输入查看每百万输出 Token 的单价。
@@ -406,7 +431,7 @@ cd backend
 ..\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider
 ```
 
-前端可用 `pnpm test` 验证 API 客户端，使用 `pnpm build` 生成静态文件。设置正式的 `SEEDANCE_SITE_ORIGIN` 后可生成公开首页的 canonical 和站点地图。测试站点已实测从公网 HTTPS 上传到方舟取件和 Seedance 2.5 生成。火山月账单样本核验和生产计费口径仍待确认。账户充值使用模拟微信支付验收，真实收款需开通商户并完成授权联调。月账单微信收款、开票和公开站点 SEO 仍在后续计划内。 [工作计划](docs/WORK_PLAN.md)
+前端可用 `pnpm test` 验证 API 客户端和公开搜索页面，使用 `pnpm build` 生成静态文件。[百度与 Google 搜索](#百度与-google-搜索)说明了正式域名构建和收录跟踪。测试站点已实测从公网 HTTPS 上传到方舟取件和 Seedance 2.5 生成。火山月账单样本核验和生产计费口径仍待确认。账户充值使用模拟微信支付验收，真实收款需开通商户并完成授权联调。月账单微信收款和开票仍在后续计划内。 [工作计划](docs/WORK_PLAN.md)
 
 ## 许可证
 

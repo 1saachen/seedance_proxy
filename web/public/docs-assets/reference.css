@@ -86,6 +86,8 @@
 }
 
 .docs-toc a:focus-visible { outline-offset: -2px; }
+.docs-toc a[aria-current='page'] { background: var(--docs-tint); color: var(--docs-accent); font-weight: 700; }
+.guide-crumb { margin-bottom: 1rem; color: var(--muted); font-size: 0.88rem; }
 
 .docs-main {
   min-width: 0;
@@ -165,6 +167,11 @@
 .docs-table tbody tr { border-top: 1px solid var(--line); }
 .docs-table tbody tr:nth-child(even) { background: #f9fafc; }
 .docs-table td:first-child { min-width: 7rem; }
+.docs-table.price-table table { min-width: 0; font-variant-numeric: tabular-nums; }
+.price-table caption { padding: 0.65rem 0.82rem; color: var(--muted); text-align: left; }
+.price-table thead th { white-space: normal; }
+.price-table tbody th { background: transparent; font-weight: 600; }
+.price-table :is(th, td):not(:first-child) { text-align: right; }
 
 .docs-example {
   border: 1px solid #28354b;
@@ -279,7 +286,7 @@ button.docs-copy:hover { background: #354564; }
   .docs-main > header h1 span { display: block; }
   .docs-main > section { margin-top: 1.8rem; padding-top: 1.2rem; }
   .docs-table table { min-width: min(25rem, 100%); font-size: 0.88rem; }
-  .docs-table table:has(th:nth-child(4)) { min-width: 33rem; }
+  .docs-table:not(.price-table) table:has(th:nth-child(4)) { min-width: 33rem; }
   .docs-table :where(th, td) { padding-inline: 0.62rem; }
   .docs-table td:first-child { min-width: 6rem; }
 }

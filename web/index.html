@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Rich 中转 | 企业级 API 中转站</title>
-    <meta name="description" content="通过统一 API 调用豆包 Seed 和智谱 GLM-5.4 进行文本对话，使用 Seedream 生成图片。" />
+    <title>豆包 Seed、智谱 GLM 与 Seedream 模型 API 中转站 | Rich 中转</title>
+    <meta name="description" content="用同一项目的 API Key 接入豆包 Seed、智谱 GLM-5.4 对话和 Seedream 图片生成。查看模型选型、调用示例和人民币计费说明。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:site_name" content="Rich 中转" />
-    <meta property="og:title" content="Rich 中转 | 企业级 API 中转站" />
-    <meta property="og:description" content="通过统一 API 调用豆包 Seed 和智谱 GLM-5.4 进行文本对话，使用 Seedream 生成图片。" />
+    <meta property="og:title" content="豆包 Seed、智谱 GLM 与 Seedream 模型 API 中转站 | Rich 中转" />
+    <meta property="og:description" content="用同一项目的 API Key 接入豆包 Seed、智谱 GLM-5.4 对话和 Seedream 图片生成。查看模型选型、调用示例和人民币计费说明。" />
     <meta name="theme-color" content="#e3f1f0" />
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/src/landing.css" />
@@ -23,8 +23,8 @@
           <span class="brand-mark" aria-hidden="true">R</span><span>Rich 中转</span>
         </a>
         <nav class="landing-nav" aria-label="主导航">
-          <a href="#models">模型介绍</a>
           <a href="/console/#prices">模型清单</a>
+          <a href="/pricing/">模型价格</a>
           <a href="/docs/">开发文档</a>
           <a href="/admin/">管理员入口</a>
           <a class="button primary" href="/console/">工作台</a>
@@ -35,7 +35,7 @@
       <section class="landing-hero" aria-labelledby="hero-title">
         <div class="landing-spread page-width">
           <div class="landing-intro">
-            <h1 id="hero-title">企业级 API 中转站</h1>
+            <h1 id="hero-title">文本与生图 API 中转站</h1>
             <p>通过统一 API 调用豆包 Seed 和智谱 GLM-5.4 进行文本对话，使用 Seedream 生成图片。</p>
             <div class="hero-actions">
               <a class="button primary" href="/console/#models">进入模型体验</a>
@@ -62,9 +62,9 @@
             </div>
             <p class="product-description">为应用接入流式对话、摘要和写作。按输入、缓存命中和输出 Token 计价。</p>
             <ul class="product-model-list" aria-label="可选语言模型">
-              <li><code>doubao-seed-2.1-lite</code><span>日常对话与写作</span></li>
-              <li><code>doubao-seed-2.1-pro</code><span>复杂文本与代码</span></li>
-              <li><code>glm-5.4</code><span>深度推理与代码生成</span></li>
+              <li><a href="/models/doubao-seed/"><code>doubao-seed-2.1-lite</code></a><span>日常对话与写作</span></li>
+              <li><a href="/models/doubao-seed/#choose"><code>doubao-seed-2.1-pro</code></a><span>复杂文本与代码</span></li>
+              <li><a href="/models/glm-5-4/"><code>glm-5.4</code></a><span>深度推理与代码生成</span></li>
             </ul>
             <div class="product-actions"><a class="button secondary" href="/console/#models?type=text">体验对话</a><a class="landing-link" href="/docs/#chat">对话 API 文档</a></div>
           </article>
@@ -75,8 +75,8 @@
             </div>
             <p class="product-description">用提示词或参考图生成图片。费用取决于参考图张数和生成图片的像素档位。</p>
             <ul class="product-model-list" aria-label="可选生图模型">
-              <li><code>doubao-seedream-5.5</code><span>最高约 829 万像素</span></li>
-              <li><code>doubao-seedream-5.0-pro</code><span>最高约 462 万像素</span></li>
+              <li><a href="/models/seedream/"><code>doubao-seedream-5.5</code></a><span>最高约 829 万像素</span></li>
+              <li><a href="/models/seedream/#size"><code>doubao-seedream-5.0-pro</code></a><span>最高约 462 万像素</span></li>
             </ul>
             <div class="product-actions"><a class="button secondary" href="/console/#models?type=image">体验生图</a><a class="landing-link" href="/docs/#images">生图 API 文档</a></div>
           </article>
@@ -162,7 +162,7 @@
       </section>
     </main>
     <footer class="landing-footer page-width">
-      <span>Rich 中转</span><div><a href="/docs/">开发文档</a><a href="/console/">工作台</a></div>
+      <span>Rich 中转</span><div><a href="/docs/">API 接入文档</a><a href="/pricing/">模型价格与计费示例</a><a href="/console/">工作台</a></div>
     </footer>
   </body>
 </html>

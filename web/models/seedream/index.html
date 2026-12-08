@@ -1,0 +1,41 @@
+<section id="size">
+  <h2>按输出尺寸选择 5.5 或 5.0 Pro</h2>
+  <p>两款 Seedream 模型均支持文生图和参考图生图。先把目标宽、高相乘。例如 1920 × 1080 是 2,073,600 像素，两款均可使用。3840 × 2160 是 8,294,400 像素，应选 5.5。</p>
+  <div class="docs-table" role="region" aria-label="Seedream 自定义尺寸限制" tabindex="0">
+    <table><thead><tr><th scope="col">模型 ID</th><th scope="col">自定义尺寸的总像素范围</th></tr></thead>
+      <tbody>
+        <tr><td><code>doubao-seedream-5.5</code></td><td>921,600 至 8,294,400</td></tr>
+        <tr><td><code>doubao-seedream-5.0-pro</code></td><td>921,600 至 4,624,220</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>尺寸用小写 <code>x</code> 连接宽和高。长边最多是短边的 16 倍。收到 <code>422</code> 时，请同时检查像素总数和长宽比。</p>
+</section>
+
+<section id="generate">
+  <h2>生成一张适合横幅的图片</h2>
+  <p>按<a href="/docs/#quickstart">接入文档</a>设置服务端环境变量。为这张图片先生成一个请求编号并保存，后续核对同一请求时会用到它。</p>
+  <figure class="docs-example">
+    <figcaption>创建本次生图的幂等键 · Bash</figcaption>
+    <pre tabindex="0"><code>REQUEST_ID="image-$(date +%s)-$$"</code></pre>
+  </figure>
+  <figure class="docs-example">
+    <figcaption>用 Seedream 5.5 生成 1920 × 1080 的横幅</figcaption>
+    <pre tabindex="0"><code>curl -fsS "$BASE_URL/v1/images/generations" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $REQUEST_ID" \
+  -d '{
+    "model": "doubao-seedream-5.5",
+    "prompt": "雨后停靠在海边的蓝色电车，画面左侧留出写标题的空间",
+    "size": "1920x1080",
+    "output_format": "png"
+  }'</code></pre>
+  </figure>
+  <p>从 <code>data[0].url</code> 取图，需要长期保存时请及时下载。若连接中断，只重发相同的生成命令，保留原请求编号和请求体。更换提示词或尺寸属于新请求，应分配新的幂等键。</p>
+</section>
+
+<section id="reference">
+  <h2>如何用参考图控制画面？</h2>
+  <p>向请求增加 <code>image</code> 字段，传入一张可公开读取的 HTTPS 图片直链，或传入由 1 至 10 个地址组成的数组。在提示词中写明想保留的构图和需要替换的元素。参考图张数与实际输出像素会影响费用，见<a href="/pricing/#image">Seedream 按张计价示例</a>。</p>
+</section>

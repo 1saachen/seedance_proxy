@@ -1,0 +1,27 @@
+<section id="request">
+  <h2>用 GLM-5.4 解释一段代码</h2>
+  <p>在已配置业务 Key 的服务端调用 <code>POST /v1/chat/completions</code>。先用<a href="/docs/#models">模型列表接口</a>确认当前 Key 可见 <code>glm-5.4</code>。以下示例要求模型解释一个边界条件，并给出最小测试用例。</p>
+  <figure class="docs-example">
+    <figcaption>限制本次推理与回答的总长度</figcaption>
+    <pre tabindex="0"><code>curl -fsS "$BASE_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "glm-5.4",
+    "messages": [{"role": "user", "content": "Python 函数 mean(xs) 返回 sum(xs) / len(xs)。解释它遇到空列表时会怎样，并写一个测试。"}],
+    "max_completion_tokens": 2048
+  }'</code></pre>
+  </figure>
+  <p>从 <code>choices[0].message.content</code> 读取最终回答。如果客户端需要逐段显示回答，可按<a href="/docs/#chat">流式对话说明</a>读取事件。</p>
+</section>
+
+<section id="thinking">
+  <h2>怎样设置深度思考和 Token 上限？</h2>
+  <p>GLM-5.4 始终开启深度思考。请求可省略 <code>thinking</code>，也可明确传入 <code>{"type":"enabled"}</code>。<code>max_completion_tokens</code> 限制思考与最终回复合计的 Token 数。上限较小时，留给最终回复的空间也会减少。</p>
+  <p>本站接口允许的上限范围为 1 至 65,536。若收到 <code>422</code>，检查客户端是否默认发送了 <code>thinking.type=disabled</code>，或同时发送了 <code>max_tokens</code> 与 <code>max_completion_tokens</code>。修改参数后再提交。</p>
+</section>
+
+<section id="cost">
+  <h2>一次代码解释如何计费？</h2>
+  <p>请求中的上限用于控制长度，结算根据返回的实际用量。GLM-5.4 对普通输入、缓存命中输入和输出分别计价。可查看<a href="/pricing/#text">GLM-5.4 的参考价格</a>，或登录<a href="/console/#prices">模型清单</a>确认项目单价。</p>
+</section>
