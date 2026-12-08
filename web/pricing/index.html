@@ -1,39 +1,14 @@
 <section id="text">
-  <h2>文本对话每百万 Token 多少钱？</h2>
-  <p>下表取自本站 <time datetime="2026-12-04">2026 年 12 月 4 日</time>核对的<a href="https://docs.volcengine.com/docs/ark/model-pricing?lang=zh&amp;redirect=1">火山方舟公开刊例价</a>（<time datetime="2026-12-03">12 月 3 日</time>版），适用于常规在线推理。金额均为人民币。平台可另设单价和项目折扣，项目报价请以<a href="/console/#prices">工作台模型清单</a>为准。</p>
-  <div class="docs-table price-table" role="region" aria-label="文本模型参考单价，元每百万 Token" tabindex="0">
-    <table>
-      <caption>文本参考价 · 元 / 百万 Token</caption>
-      <thead><tr><th scope="col">模型</th><th scope="col">普通输入</th><th scope="col">缓存命中输入</th><th scope="col">输出</th></tr></thead>
-      <tbody>
-        <tr><th scope="row"><a href="/models/doubao-seed/">Seed 2.1 Lite</a></th><td>0.80</td><td>0.16</td><td>2.70</td></tr>
-        <tr><th scope="row"><a href="/models/doubao-seed/">Seed 2.1 Pro</a></th><td>6.00</td><td>1.20</td><td>30.00</td></tr>
-        <tr><th scope="row"><a href="/models/glm-5-4/">GLM-5.4</a></th><td>8.00</td><td>2.00</td><td>28.00</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p>例如，一次 Lite 对话有 10,000 个输入 Token，其中 2,000 个命中缓存，另有 1,000 个输出 Token。按表中参考价估算，费用为 <strong>0.00942 元</strong>，即 (8,000 × 0.80 + 2,000 × 0.16 + 1,000 × 2.70) ÷ 1,000,000。缓存命中的部分只算一次。</p>
+  <h2>文本调用记录哪些用量？</h2>
+  <p>每次对话可分别查看输入和输出的 Token 数。缓存命中的 Token 已包含在输入总数中。上游没有返回的计量字段在工作台显示为「—」。</p>
 </section>
 
 <section id="image">
-  <h2>Seedream 参考图和输出图怎样按张计费？</h2>
-  <p>输入图和输出图分开计量。输出图按实际宽 × 高选择像素档位。同一张横幅换成更高分辨率，可能进入另一价格档。</p>
-  <div class="docs-table price-table" role="region" aria-label="Seedream 图片参考单价，元每张" tabindex="0">
-    <table>
-      <caption>图片参考价 · 元 / 张</caption>
-      <thead><tr><th scope="col">计费项</th><th scope="col">Seedream 5.5</th><th scope="col">Seedream 5.0 Pro</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">输入参考图</th><td>0.05</td><td>首张免费，之后每张 0.02</td></tr>
-        <tr><th scope="row">输出不超过 261 万像素</th><td>0.13</td><td>0.30</td></tr>
-        <tr><th scope="row">输出超过 261 万至 463 万像素</th><td>0.23</td><td>0.60</td></tr>
-        <tr><th scope="row">输出超过 463 万至约 830 万像素</th><td>0.52</td><td>此模型不支持</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p>例如，用 5.5 输入一张参考图，实际生成一张 1920 × 1080 的横幅。它有 2,073,600 像素，按上表计入第一档，参考费用合计 <strong>0.18 元</strong>（0.05 + 0.13）。可按<a href="/models/seedream/#size">各型号尺寸限制</a>选择可用的画幅。</p>
+  <h2>图片调用记录哪些用量？</h2>
+  <p>输入参考图和实际生成的图片分别计数。输出图的像素数等于实际宽度乘以高度，可用来核对它所属的计费档位。</p>
 </section>
 
 <section id="project">
-  <h2>在哪里核对项目实际费用？</h2>
-  <p>登录<a href="/console/#prices">工作台模型清单</a>查看当前项目单价。项目尚未启用计费时会显示平台价，缺少有效价目的档位会标为「待定价」。调用按创建时生效的价目与项目条款计算。可在<a href="/console/#billing">用量与账单</a>查看单笔实计费用和已确认的月账单。</p>
+  <h2>在哪里看项目单价和账单？</h2>
+  <p>登录工作台，在<a href="/console/#prices">模型清单</a>查看项目适用的模型、档位和当前单价。需要核对某次调用的实际费用或查看已确认的月账单时，请打开<a href="/console/#billing">用量与账单</a>。</p>
 </section>

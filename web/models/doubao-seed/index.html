@@ -1,7 +1,7 @@
 <section id="choose">
   <h2>Lite 和 Pro 怎么选？</h2>
   <p>做工单分类、短摘要或日常问答，可先用 <code>doubao-seed-2.1-lite</code>。处理多项约束、长材料归纳或代码解释时，可用 <code>doubao-seed-2.1-pro</code> 对照测试。两者共用 <code>POST /v1/chat/completions</code>，只需更换请求中的模型 ID。</p>
-  <p>选型时，把同一组真实任务的脱敏样例分别交给两个模型。比如做工单摘要，就比较回复是否保留了故障现象、影响范围和时间，再按实际返回的 Token 数核算<a href="/pricing/#text">每次摘要的成本</a>。</p>
+  <p>选型时，把同一组脱敏样例分别交给两个模型。比如做工单摘要，可以比较回复是否保留了故障现象、影响范围和时间，再对照两次调用返回的 Token 数。</p>
 </section>
 
 <section id="stream">
@@ -23,6 +23,6 @@
 </section>
 
 <section id="usage">
-  <h2>如何比较两次调用的费用？</h2>
-  <p>记录响应中的输入、缓存命中和输出 Token。缓存命中数属于输入的一部分，计算普通输入时要扣除它。上游未返回的计量字段会留空。可在<a href="/console/#billing">项目调用记录</a>核对单笔用量，在<a href="/pricing/#text">文本价格表</a>查看各模型的参考单价。</p>
+  <h2>如何比较两次调用的 Token 用量？</h2>
+  <p>分别记录响应中的输入和输出 Token。缓存命中的 Token 已包含在输入总数里。上游未返回的计量字段会留空，也可以到<a href="/console/#billing">项目调用记录</a>核对单次用量。</p>
 </section>

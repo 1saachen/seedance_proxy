@@ -22,6 +22,6 @@
 </section>
 
 <section id="cost">
-  <h2>一次代码解释如何计费？</h2>
-  <p>请求中的上限用于控制长度，结算根据返回的实际用量。GLM-5.4 对普通输入、缓存命中输入和输出分别计价。可查看<a href="/pricing/#text">GLM-5.4 的参考价格</a>，或登录<a href="/console/#prices">模型清单</a>确认项目单价。</p>
+  <h2>怎样查看一次推理的实际用量？</h2>
+  <p>请求中的 Token 上限用于控制生成长度。要了解一次代码解释消耗了多少 Token，请读取响应中的 <code>usage</code> 字段，或登录工作台查看<a href="/console/#billing">项目调用记录</a>。上游没有返回的用量会留空。</p>
 </section>

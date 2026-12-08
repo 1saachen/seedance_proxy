@@ -1,12 +1,11 @@
-// Public HTML entries. The build uses the same paths for the page navigation,
-// canonical URLs and sitemap. Private applications are separate Vite inputs.
-export const publicPages = [
-  { path: '/', label: 'Rich 中转' },
-  { path: '/docs/', label: 'API 接入文档' },
+const home = { path: '/', label: 'Rich 中转' };
+const docs = { path: '/docs/', label: 'API 接入文档' };
+const developerGuides = [
+  docs,
   {
     path: '/models/doubao-seed/', label: '豆包 Seed 2.1', heading: '豆包 Seed 2.1 对话 API',
     title: '豆包 Seed 2.1 API 接入与选型指南 | Rich 中转',
-    description: '比较豆包 Seed 2.1 Lite 和 Pro 的适用任务与 Token 费用，用同一段流式对话示例测试摘要、写作和代码任务。',
+    description: '比较豆包 Seed 2.1 Lite 和 Pro 的适用任务，用流式对话生成摘要，读取每次请求返回的 Token 用量。',
   },
   {
     path: '/models/glm-5-4/', label: '智谱 GLM-5.4', heading: '智谱 GLM-5.4 推理 API',
@@ -18,21 +17,28 @@ export const publicPages = [
     title: '豆包 Seedream 图片生成 API、参考图与尺寸选择 | Rich 中转',
     description: '用 Seedream 5.5 或 5.0 Pro 将提示词和参考图生成图片。按目标画幅选择模型与尺寸，查看返回的图片并安全重试请求。',
   },
-  {
-    path: '/pricing/', label: '模型价格', heading: '文本与图片模型 API 价格',
-    title: '豆包 Seed、GLM 与 Seedream API 价格与计费示例 | Rich 中转',
-    description: '查看方舟公开参考价，用一次文本对话和一次参考图生图算清 Token、张数和像素档位的费用。登录工作台可查项目生效单价。',
-  },
 ];
 
+const billing = {
+  path: '/pricing/', label: '用量与计费', heading: '模型用量与计费说明',
+  title: '文本和图片用量与计费说明 | Rich 中转',
+  description: '了解文本 Token 和图片用量的记录方式，在工作台查看项目适用的单价、调用明细和月账单。',
+  sections: [
+    { path: '#text', label: '文本用量' },
+    { path: '#image', label: '图片用量' },
+    { path: '#project', label: '项目单价与账单' },
+  ],
+};
+
+// The billing page keeps its public URL for existing links, outside the developer guides.
+export const publicPages = [home, ...developerGuides, billing];
 const publicByPath = new Map(publicPages.map((page) => [page.path, page]));
-const [home, docs] = publicPages;
 const blocked = 'User-agent: *\nDisallow: /\n';
 
 // Guide content is authored as HTML sections. Wrap it before Vite resolves
 // assets so the initial HTTP response contains all navigation and article text.
-function guideHtml(page, body) {
-  const links = publicPages.slice(1).map(({ path, label }) =>
+function articleHtml(page, body) {
+  const links = (page.sections ?? developerGuides).map(({ path, label }) =>
     `<li><a href="${path}"${path === page.path ? ' aria-current="page"' : ''}>${label}</a></li>`,
   ).join('\n');
   return `<!doctype html>
@@ -58,7 +64,7 @@ function guideHtml(page, body) {
     <nav class="public-nav" aria-label="主导航"><a href="${docs.path}">${docs.label}</a><a class="button secondary" href="/console/">工作台</a></nav>
   </header></div>
   <div class="docs-layout page-width">
-    <nav class="docs-toc" aria-labelledby="guide-nav"><h2 id="guide-nav">开发者指南</h2><ul>${links}</ul></nav>
+    <nav class="docs-toc" aria-labelledby="guide-nav"><h2 id="guide-nav">${page.sections ? '本页内容' : '开发者指南'}</h2><ul>${links}</ul></nav>
     <main class="docs-main" id="guide">
       <nav class="guide-crumb" aria-label="面包屑"><a href="/">${home.label}</a><span aria-hidden="true"> / </span><span aria-current="page">${page.label}</span></nav>
       <header><h1>${page.heading}</h1><p>${page.description}</p></header>
@@ -96,7 +102,7 @@ export function searchMetadata() {
       handler(source, context) {
         const page = publicByPath.get(context.path.replace(/\/index\.html$/, '/'));
         if (!page) return;
-        const html = page.heading ? guideHtml(page, source) : source;
+        const html = page.heading ? articleHtml(page, source) : source;
         const meta = (name, content) => ({ tag: 'meta', attrs: { name, content }, injectTo: 'head' });
         if (!origin || context.server) return { html, tags: [meta('robots', 'noindex')] };
 

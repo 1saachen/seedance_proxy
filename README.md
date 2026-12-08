@@ -30,7 +30,7 @@ pnpm dev
 
 ## 百度与 Google 搜索
 
-[Rich 中转](https://richproxy.richbest.cn/) 对外提供六个静态 HTML 页面。不开启 JavaScript 也能阅读正文和跟随链接。开发者可直接查看 [API 接入文档](https://richproxy.richbest.cn/docs/)、[豆包 Seed 选型](https://richproxy.richbest.cn/models/doubao-seed/)、[GLM-5.4 推理](https://richproxy.richbest.cn/models/glm-5-4/)、[Seedream 图片生成](https://richproxy.richbest.cn/models/seedream/)和[模型价格](https://richproxy.richbest.cn/pricing/)。价格页列明方舟公开参考价的版本，客户合同价及受限能力由登录后的工作台提供。
+[Rich 中转](https://richproxy.richbest.cn/) 对外提供六个静态 HTML 页面。不开启 JavaScript 也能阅读正文和跟随链接。开发者指南包括 [API 接入文档](https://richproxy.richbest.cn/docs/)、[豆包 Seed 选型](https://richproxy.richbest.cn/models/doubao-seed/)、[GLM-5.4 推理](https://richproxy.richbest.cn/models/glm-5-4/)和 [Seedream 图片生成](https://richproxy.richbest.cn/models/seedream/)。首页另有独立的[用量与计费说明](https://richproxy.richbest.cn/pricing/)，保留原有文本和图片锚点。公开页面不列单价或金额算例，项目适用单价由登录后的工作台提供。
 
 ### 正式域名构建
 
@@ -49,9 +49,9 @@ Pop-Location
 
 ### 提交与效果跟踪
 
-1. 在 [Google Search Console](https://search.google.com/search-console/) 选择已验证的网站资源，提交 `https://richproxy.richbest.cn/sitemap.xml`。用「网址检查」抽查首页、模型页和价格页的抓取与规范网址。[Google 站点验证](https://support.google.com/webmasters/answer/9008080?hl=zh-Hans)和[站点地图说明](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap?hl=zh-cn)列出了操作条件。
+1. 在 [Google Search Console](https://search.google.com/search-console/) 选择已验证的网站资源，提交 `https://richproxy.richbest.cn/sitemap.xml`。用「网址检查」抽查首页、模型页和计费说明的抓取与规范网址。[Google 站点验证](https://support.google.com/webmasters/answer/9008080?hl=zh-Hans)和[站点地图说明](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap?hl=zh-cn)列出了操作条件。
 2. 在[百度站点管理](https://ziyuan.baidu.com/site/index)验证 HTTPS 站点，在[普通收录](https://ziyuan.baidu.com/linksubmit/index)提交站点地图。如果账号没有 sitemap 配额，可按可用的手动提交入口逐条提交地图里的规范网址。用抓取诊断核查响应，再查索引量。百度[平台使用指南](https://ziyuan.baidu.com/college/articleinfo/?id=3329)说明了提交方式。
-3. 记录两家平台各自的提交时间与处理结果。上线后按周查看已收录页数、查询词、展现和点击，在 Google 同时看平均排名。分别跟踪「豆包 Seed API」「GLM-5.4 API」「Seedream 图片生成 API」及价格相关词，结合对应落地页调整内容。提交成功只代表平台收到网址，收录、展现和排名以平台报告为准。
+3. 记录两家平台各自的提交时间与处理结果。上线后按周查看已收录页数、查询词、展现和点击，在 Google 同时看平均排名。分别跟踪「豆包 Seed API」「GLM-5.4 API」「Seedream 图片生成 API」等接入相关词，结合对应落地页调整内容。提交成功只代表平台收到网址，收录、展现和排名以平台报告为准。
 
 ## 客户模型清单
 

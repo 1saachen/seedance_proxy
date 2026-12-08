@@ -82,6 +82,22 @@ test('the public build links every canonical page and anchor without JavaScript'
     }
   }
   assert.deepEqual([...fromHome].sort(), [...paths].sort());
+  await t.test('public guides omit prices and existing billing bookmarks lead to usage information', () => {
+    for (const [path, html] of pages) {
+      assert.doesNotMatch(html, /参考价|刊例价|价格表|计费示例|首张免费|price-table/, path);
+      assert.doesNotMatch(html.replace(/<[^>]+>/g, ' '), /[¥￥]\s*\d|\d(?:[.,]\d+)*\s*元/, path);
+      if (path === '/docs/' || path.startsWith('/models/')) {
+        assert.doesNotMatch(html, /href="\/pricing(?:[/"#?])/, path);
+      }
+    }
+    const billing = pages.get('/pricing/');
+    assert.doesNotMatch(billing, /开发者指南/);
+    assert.match(billing, /href="\/console\/#prices"/);
+    assert.match(billing, /href="\/console\/#billing"/);
+    for (const section of ['text', 'image', 'project']) {
+      assert.ok(billing.includes('<section id="' + section + '">'));
+    }
+  });
   for (const path of privatePaths) {
     const html = await read(path.slice(1) + 'index.html');
     assert.match(html, noindex);
